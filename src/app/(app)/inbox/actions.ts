@@ -1,6 +1,7 @@
 "use server";
 
 import { createClient } from "@/lib/supabase/server";
+import { getAuthUser } from "@/lib/supabase/auth";
 import {
   searchConversations,
   searchMessages,
@@ -22,9 +23,7 @@ export interface InboxSearchResults {
  */
 export async function searchInbox(query: string): Promise<InboxSearchResults> {
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getAuthUser(supabase);
   if (!user) return { conversations: [], messages: [] };
 
   const [conversations, messages] = await Promise.all([

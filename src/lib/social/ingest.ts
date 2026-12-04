@@ -16,8 +16,16 @@ const OWN_ECHO_WINDOW_MS = 2 * 60_000;
 /** The account's line for this kind of message — a Facebook page has two:
  *  its Messenger, and the comments under its posts. */
 async function ensureLine(admin: Admin, acc: IngestAccount, channel: SocialChannel): Promise<string> {
+  const pid = lineId(channel, acc.clinic, acc.external_id);
+  const { data: existing } = await admin
+    .from("whatsapp_numbers")
+    .select("id")
+    .eq("phone_number_id", pid)
+    .maybeSingle();
+  if (existing) return existing.id as string;
+
   const { data, error } = await admin.from("whatsapp_numbers").upsert({
-    phone_number_id: lineId(channel, acc.clinic, acc.external_id),
+    phone_number_id: pid,
     display_name: lineName(channel, acc.clinic),
     phone_display: acc.name || SOCIAL[channel].app,
   }, { onConflict: "phone_number_id", ignoreDuplicates: false }).select("id").single();

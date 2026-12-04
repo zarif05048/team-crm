@@ -1,16 +1,7 @@
-import { createClient } from "@/lib/supabase/server";
+import { getCachedCannedReplies } from "@/lib/data/cache";
 import type { CannedReply } from "@/lib/types";
 
-/** Team-shared quick replies, newest first. */
+/** Team-shared quick replies, newest first (cached 5m; invalidated on Settings edits). */
 export async function getCannedReplies(): Promise<CannedReply[]> {
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("canned_replies")
-    .select("*")
-    .order("created_at", { ascending: false });
-  if (error) {
-    console.error("[data] getCannedReplies:", error.message);
-    return [];
-  }
-  return (data as CannedReply[]) ?? [];
+  return getCachedCannedReplies();
 }

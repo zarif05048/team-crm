@@ -88,6 +88,7 @@ export default async function ThreadPage({
         <MarkRead
           conversationId={conversation.id}
           lastMessageAt={messages.length ? messages[messages.length - 1].created_at : null}
+          unreadCount={conversation.unread_count}
         />
         {/* Thread header */}
         <header className="flex h-14 items-center gap-2 border-b border-slate-200 bg-surface px-3 sm:gap-3 sm:px-4">

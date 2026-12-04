@@ -94,15 +94,23 @@ export async function ensureWebConversation(
   const src = WEB_SOURCES[source ?? "google"];
   const c = WEB_CLINICS[clinic];
 
-  const { data: line, error: lineErr } = await admin
+  let { data: line } = await admin
     .from("whatsapp_numbers")
-    .upsert(
-      { phone_number_id: c.phoneNumberId, display_name: c.displayName, phone_display: "Web chat (Google)" },
-      { onConflict: "phone_number_id", ignoreDuplicates: false },
-    )
     .select("id")
-    .single();
-  if (lineErr || !line) throw new Error(`web line: ${lineErr?.message}`);
+    .eq("phone_number_id", c.phoneNumberId)
+    .maybeSingle();
+  if (!line) {
+    const { data: createdLine, error: lineErr } = await admin
+      .from("whatsapp_numbers")
+      .upsert(
+        { phone_number_id: c.phoneNumberId, display_name: c.displayName, phone_display: "Web chat (Google)" },
+        { onConflict: "phone_number_id", ignoreDuplicates: false },
+      )
+      .select("id")
+      .single();
+    if (lineErr || !createdLine) throw new Error(`web line: ${lineErr?.message}`);
+    line = createdLine;
+  }
 
   const waId = WEB_PREFIX + session;
   let { data: contact } = await admin.from("contacts").select("id").eq("wa_id", waId).maybeSingle();

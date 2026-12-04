@@ -1,4 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
+import { getCachedTags, getCachedWhatsappNumbers } from "@/lib/data/cache";
+import { unansweredFollowUps } from "@/lib/pipeline-follow-up";
 import { forFilter, phoneCandidates } from "@/lib/search";
 import type {
   Conversation,
@@ -95,7 +97,7 @@ export async function getConversations(): Promise<ConversationListRow[]> {
   // The clinic has a handful of WhatsApp lines shared across every thread, so
   // joining the number onto all 200 rows sent the same three records back over
   // and over (~24 KB a refresh). Fetch them once and attach below.
-  const [{ data: convos, error }, { data: numbers }] = await Promise.all([
+  const [{ data: convos, error }, numbers] = await Promise.all([
     supabase
       .from("conversations")
       .select(
@@ -106,7 +108,7 @@ export async function getConversations(): Promise<ConversationListRow[]> {
       )
       .order("last_message_at", { ascending: false })
       .limit(200),
-    supabase.from("whatsapp_numbers").select("id, display_name"),
+    getCachedWhatsappNumbers(),
   ]);
 
   if (error) {
@@ -136,32 +138,41 @@ export async function getWeightLossPipeline(): Promise<PipelineConversationRow[]
  * Same narrow columns as the inbox list — the board refreshes on the same
  * realtime events, so the same egress care applies.
  */
-export async function getPipeline(key: PipelineKey): Promise<PipelineConversationRow[]> {
+export async function getPipeline(
+  key: PipelineKey,
+  sweepToday?: string,
+): Promise<PipelineConversationRow[]> {
   const supabase = await createClient();
 
-  const { data: tag } = await supabase
-    .from("tags")
-    .select("id")
-    .eq("name", PIPELINES[key].tag)
-    .maybeSingle();
-  // No tag yet = the migration hasn't been run; nothing is in the pipeline.
-  if (!tag) return [];
-
-  const [{ data: convos, error }, { data: numbers }] = await Promise.all([
-    supabase
-      .from("conversations")
-      .select(
-        `${LIST_COLUMNS}, stage_entered_at,
-         contact:contacts(id, wa_id, phone_number, name, profile_name, pipeline_booking_date, pipeline_follow_up_at),
-         assignee:profiles!conversations_assigned_to_fkey(id, full_name),
-         conversation_tags(tag:tags(id, name, color)),
-         wl:conversation_tags!inner(tag_id)`,
-      )
-      .eq("wl.tag_id", tag.id)
-      .order("last_message_at", { ascending: false })
-      .limit(300),
-    supabase.from("whatsapp_numbers").select("id, display_name"),
+  const [tags, numbers] = await Promise.all([
+    getCachedTags(),
+    getCachedWhatsappNumbers(),
   ]);
+  let tagId = tags.find((t) => t.name === PIPELINES[key].tag)?.id ?? null;
+  if (!tagId) {
+    // Fallback in case the tag was just created before the 5-minute cache expired.
+    const { data: freshTag } = await supabase
+      .from("tags")
+      .select("id")
+      .eq("name", PIPELINES[key].tag)
+      .maybeSingle();
+    tagId = freshTag?.id ?? null;
+  }
+  // No tag yet = the migration hasn't been run; nothing is in the pipeline.
+  if (!tagId) return [];
+
+  const { data: convos, error } = await supabase
+    .from("conversations")
+    .select(
+      `${LIST_COLUMNS}, stage_entered_at,
+       contact:contacts(id, wa_id, phone_number, name, profile_name, pipeline_booking_date, pipeline_follow_up_at),
+       assignee:profiles!conversations_assigned_to_fkey(id, full_name),
+       conversation_tags(tag:tags(id, name, color)),
+       wl:conversation_tags!inner(tag_id)`,
+    )
+    .eq("wl.tag_id", tagId)
+    .order("last_message_at", { ascending: false })
+    .limit(300);
 
   if (error) {
     console.error(`[data] getPipeline(${key}):`, error.message);
@@ -184,7 +195,46 @@ export async function getPipeline(key: PipelineKey): Promise<PipelineConversatio
   for (const reply of replies ?? []) {
     if (!latestReply.has(reply.contact_id)) latestReply.set(reply.contact_id, reply.last_inbound_at);
   }
-  return rows.map((c) => ({ ...c, patient_last_inbound_at: latestReply.get(c.contact.id) ?? null }));
+  const enriched = rows.map((c) => ({
+    ...c,
+    patient_last_inbound_at: latestReply.get(c.contact.id) ?? null,
+  }));
+
+  // Single-pass Not Respond sweep using the rows already fetched above —
+  // avoids 3 redundant Supabase queries on every Pipeline page load & refresh.
+  if (sweepToday) {
+    const qualified = enriched.filter((c) => c.stage === "qualified");
+    if (qualified.length > 0) {
+      const overdueIds = unansweredFollowUps(
+        qualified.map((c) => ({
+          id: c.id,
+          contactId: c.contact.id,
+          stageEnteredAt: c.stage_entered_at,
+          followUpAt: c.contact.pipeline_follow_up_at,
+          lastInboundAt: c.patient_last_inbound_at,
+        })),
+        sweepToday,
+      );
+      if (overdueIds.length > 0) {
+        const { data: moved, error: moveErr } = await supabase
+          .from("conversations")
+          .update({ stage: "no_response" })
+          .in("id", overdueIds)
+          .eq("stage", "qualified")
+          .select("id");
+        if (moveErr) {
+          console.error("[pipeline] Not Respond sweep:", moveErr.message);
+        } else if (moved?.length) {
+          const movedSet = new Set(moved.map((m) => m.id));
+          for (const row of enriched) {
+            if (movedSet.has(row.id)) row.stage = "no_response";
+          }
+        }
+      }
+    }
+  }
+
+  return enriched;
 }
 
 /** Shape rows from a LIST_COLUMNS select into what the inbox renders. */
@@ -245,7 +295,7 @@ export async function searchConversations(
   }
 
   const supabase = await createClient();
-  const [{ data: convos, error }, { data: numbers }] = await Promise.all([
+  const [{ data: convos, error }, numbers] = await Promise.all([
     supabase
       .from("conversations")
       .select(
@@ -257,7 +307,7 @@ export async function searchConversations(
       .or(clauses.join(","), { referencedTable: "contact" })
       .order("last_message_at", { ascending: false })
       .limit(limit),
-    supabase.from("whatsapp_numbers").select("id, display_name"),
+    getCachedWhatsappNumbers(),
   ]);
 
   if (error) {
@@ -389,11 +439,12 @@ export async function getConversation(
   const { data, error } = await supabase
     .from("conversations")
     .select(
-      `*,
-       contact:contacts(*),
+      `id, contact_id, whatsapp_number_id, assigned_to, status, stage, bot_enabled,
+       last_message_at, last_inbound_at, unread_count, created_at,
+       contact:contacts(id, wa_id, phone_number, name, profile_name),
        whatsapp_number:whatsapp_numbers(id, display_name, phone_display, phone_number_id),
        assignee:profiles!conversations_assigned_to_fkey(id, full_name),
-       conversation_tags(tag:tags(*))`,
+       conversation_tags(tag:tags(id, name, color))`,
     )
     .eq("id", conversationId)
     .maybeSingle();

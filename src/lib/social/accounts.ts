@@ -22,7 +22,8 @@ export interface ChannelAccount {
   connected_at: string;
   updated_at: string;
 }
-interface Row extends ChannelAccount { access_token: string; refresh_token: string | null }
+export interface TokenAccountRow extends ChannelAccount { access_token: string; refresh_token: string | null }
+type Row = TokenAccountRow;
 
 /** What the Settings screen lists — never a token. */
 const PUBLIC_COLS = "id, provider, external_id, clinic, name, status, last_error, expires_at, refresh_expires_at, connected_at, updated_at";
@@ -74,16 +75,34 @@ export async function noteAccountError(provider: SocialProvider, externalId: str
 /** A token that works right now for this account. A Facebook page token does
  *  not expire. A TikTok one lasts a day: it is renewed here when it has under
  *  ten minutes left (and by the daily job, which keeps the renewal token alive). */
+/** Read connected accounts for a provider including sealed tokens in one query. */
+export async function listAccountsWithTokens(
+  admin: Admin,
+  provider: SocialProvider,
+): Promise<TokenAccountRow[]> {
+  const { data } = await admin
+    .from("channel_accounts")
+    .select("id, provider, external_id, clinic, name, status, last_error, expires_at, refresh_expires_at, connected_at, updated_at, access_token, refresh_token")
+    .eq("provider", provider);
+  return (data as TokenAccountRow[] | null) ?? [];
+}
+
+/** Resolve a working token from an already-fetched channel_accounts row (avoids a duplicate SELECT). */
+export async function accessTokenForRow(admin: Admin, row: TokenAccountRow): Promise<string> {
+  if (row.provider === "facebook") return unseal(row.access_token);
+  const fresh = row.expires_at && Date.parse(row.expires_at) - Date.now() > 10 * 60_000;
+  if (fresh) return unseal(row.access_token);
+  if (row.provider === "google") return (await renewGoogle(admin, row)) ?? unseal(row.access_token);
+  return (await renewTikTok(admin, row)) ?? unseal(row.access_token);
+}
+
 export async function accessTokenFor(provider: SocialProvider, externalId: string, admin: Admin = createAdminClient()): Promise<string> {
-  const { data } = await admin.from("channel_accounts").select("*")
+  const { data } = await admin.from("channel_accounts")
+    .select("id, provider, external_id, clinic, name, status, last_error, expires_at, refresh_expires_at, connected_at, updated_at, access_token, refresh_token")
     .eq("provider", provider).eq("external_id", externalId).maybeSingle();
   const row = data as Row | null;
   if (!row) throw new Error(`This ${provider === "facebook" ? "Facebook page" : provider === "google" ? "Google Business Profile" : "TikTok account"} is not connected (Settings → Channels).`);
-  if (provider === "facebook") return unseal(row.access_token);
-  const fresh = row.expires_at && Date.parse(row.expires_at) - Date.now() > 10 * 60_000;
-  if (fresh) return unseal(row.access_token);
-  if (provider === "google") return (await renewGoogle(admin, row)) ?? unseal(row.access_token);
-  return (await renewTikTok(admin, row)) ?? unseal(row.access_token);
+  return accessTokenForRow(admin, row);
 }
 
 /** A Google access token lasts an hour; the renewal token behind it does not

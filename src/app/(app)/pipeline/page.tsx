@@ -3,8 +3,6 @@ import { getPipeline, isPipelineKey, PIPELINES, type PipelineKey } from "@/lib/d
 import { PipelineBoard } from "@/components/pipeline/pipeline-board";
 import { RealtimeRefresh } from "@/components/inbox/realtime-refresh";
 import { malaysiaDate } from "@/lib/pipeline-follow-up";
-import { moveUnansweredFollowUps } from "@/lib/pipeline-no-response";
-import { createClient } from "@/lib/supabase/server";
 import { cn } from "@/lib/utils";
 
 // Always rendered per request: it reads the signed-in user's cookies and
@@ -22,18 +20,8 @@ export default async function PipelinePage({
   const { p } = await searchParams;
   const key: PipelineKey = isPipelineKey(p) ? p : "weight-loss";
   const today = malaysiaDate(new Date().toISOString());
-  // Outside the try below: reading cookies is how Next knows this page is
-  // dynamic, and that signal must not be swallowed.
-  const supabase = await createClient();
-  // Follow Up cards unanswered for 7 days go to Not Respond before the board
-  // is drawn (owner, 2026-10-10). A failure here must not hide the board.
-  try {
-    const res = await moveUnansweredFollowUps(supabase, today, PIPELINES[key].tag);
-    if (res.error) console.error("[pipeline] Not Respond sweep:", res.error);
-  } catch (e) {
-    console.error("[pipeline] Not Respond sweep:", e);
-  }
-  const conversations = await getPipeline(key);
+  // Single-pass load + Follow Up -> Not Respond sweep (owner, 2026-10-10).
+  const conversations = await getPipeline(key, today);
 
   return (
     <div className="flex h-full flex-col">

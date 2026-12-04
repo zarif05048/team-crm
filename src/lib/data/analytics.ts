@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
+import { getCachedWhatsappNumbers } from "@/lib/data/cache";
 import { lineLabel } from "@/components/ui/line-badge";
 
 /**
@@ -75,71 +76,111 @@ const emptyBucket = (key: string, label: string): Bucket => ({ key, label, total
 /** Months back to load. Messages older than a year are pruned by the cleanup cron. */
 const MONTHS_BACK = 6;
 
+type RpcAnalyticsRow = {
+  period_kind: "d" | "w" | "m" | "total";
+  period_key: string;
+  whatsapp_number_id: string | null;
+  patient_count: number;
+  matched_count: number;
+};
+
 export async function getWeightLossStats(): Promise<WeightLossStats> {
   const supabase = await createClient();
   const since = new Date(Date.now() - MONTHS_BACK * 31 * 86_400_000).toISOString();
+  const numbers = await getCachedWhatsappNumbers();
+  const nameOf = new Map(numbers.map((n) => [n.id, lineLabel(n.display_name)]));
 
-  const orFilter = ILIKE_TERMS.map((t) => `body.ilike.%${t}%`).join(",");
-  const { data, error } = await supabase
-    .from("messages")
-    .select("created_at, body, conversation:conversations!inner(contact_id, whatsapp_number_id)")
-    .eq("direction", "inbound")
-    .gte("created_at", since)
-    .or(orFilter)
-    .order("created_at", { ascending: true })
-    .limit(20000);
+  // Fast path (migration 2026-12-05_supabase_free_tier_optimizations.sql):
+  // aggregate distinct patients inside Postgres (~3 KB) instead of downloading
+  // up to 20,000 full message bodies across the Supabase free-tier egress quota.
+  const { data: rpcRows, error: rpcError } = await supabase.rpc(
+    "get_weight_loss_analytics",
+    { p_months: MONTHS_BACK },
+  );
 
-  if (error) {
-    console.error("[analytics] weight-loss stats:", error.message);
-  }
-
-  const numbers = await supabase.from("whatsapp_numbers").select("id, display_name");
-  const nameOf = new Map((numbers.data ?? []).map((n) => [n.id, lineLabel(n.display_name)]));
-
-  type Row = {
-    created_at: string;
-    body: string | null;
-    conversation: { contact_id: string; whatsapp_number_id: string } | null;
-  };
-  // A patient counts once per bucket per line, so hold contact ids in a set and
-  // take the sizes at the end rather than incrementing as we go.
-  const seen = new Map<string, Map<string, Set<string>>>(); // bucketKey -> line -> contact ids
   const linesPresent = new Set<string>();
   let scanned = 0;
+  let bucketFor: (key: string, label: string) => Bucket;
 
-  for (const row of (data ?? []) as unknown as Row[]) {
-    if (!row.conversation) continue;
-    if (!WEIGHT_LOSS_RE.test(row.body ?? "")) continue; // the ILIKE net is wider than the rule
-    scanned++;
-    const line = nameOf.get(row.conversation.whatsapp_number_id) ?? "Unknown line";
-    linesPresent.add(line);
-    const { day, week, month } = mytKeys(row.created_at);
-    for (const key of [`d:${day}`, `w:${week}`, `m:${month}`]) {
-      let byLine = seen.get(key);
-      if (!byLine) { byLine = new Map(); seen.set(key, byLine); }
-      let ids = byLine.get(line);
-      if (!ids) { ids = new Set(); byLine.set(line, ids); }
-      ids.add(row.conversation.contact_id);
+  if (!rpcError && Array.isArray(rpcRows)) {
+    const totals = new Map<string, number>();
+    const perLine = new Map<string, Record<string, number>>();
+    for (const r of rpcRows as RpcAnalyticsRow[]) {
+      if (r.period_kind === "total") {
+        scanned = r.matched_count ?? 0;
+        continue;
+      }
+      const key = `${r.period_kind}:${r.period_key}`;
+      if (r.whatsapp_number_id === null) {
+        totals.set(key, r.patient_count ?? 0);
+      } else {
+        const line = nameOf.get(r.whatsapp_number_id) ?? "Unknown line";
+        linesPresent.add(line);
+        const map = perLine.get(key) ?? {};
+        map[line] = (map[line] ?? 0) + (r.patient_count ?? 0);
+        perLine.set(key, map);
+      }
     }
+    bucketFor = (key: string, label: string): Bucket => ({
+      key,
+      label,
+      total: totals.get(key) ?? 0,
+      byLine: perLine.get(key) ?? {},
+    });
+  } else {
+    // Graceful fallback before the SQL migration has been applied.
+    const orFilter = ILIKE_TERMS.map((t) => `body.ilike.%${t}%`).join(",");
+    const { data, error } = await supabase
+      .from("messages")
+      .select("created_at, body, conversation:conversations!inner(contact_id, whatsapp_number_id)")
+      .eq("direction", "inbound")
+      .gte("created_at", since)
+      .or(orFilter)
+      .order("created_at", { ascending: true })
+      .limit(20000);
+
+    if (error) {
+      console.error("[analytics] weight-loss stats:", error.message);
+    }
+
+    type Row = {
+      created_at: string;
+      body: string | null;
+      conversation: { contact_id: string; whatsapp_number_id: string } | null;
+    };
+    const seen = new Map<string, Map<string, Set<string>>>();
+
+    for (const row of (data ?? []) as unknown as Row[]) {
+      if (!row.conversation) continue;
+      if (!WEIGHT_LOSS_RE.test(row.body ?? "")) continue;
+      scanned++;
+      const line = nameOf.get(row.conversation.whatsapp_number_id) ?? "Unknown line";
+      linesPresent.add(line);
+      const { day, week, month } = mytKeys(row.created_at);
+      for (const key of [`d:${day}`, `w:${week}`, `m:${month}`]) {
+        let byLine = seen.get(key);
+        if (!byLine) { byLine = new Map(); seen.set(key, byLine); }
+        let ids = byLine.get(line);
+        if (!ids) { ids = new Set(); byLine.set(line, ids); }
+        ids.add(row.conversation.contact_id);
+      }
+    }
+
+    bucketFor = (key: string, label: string): Bucket => {
+      const byLineIds = seen.get(key);
+      const bucket = emptyBucket(key, label);
+      if (!byLineIds) return bucket;
+      const everyone = new Set<string>();
+      for (const [line, ids] of byLineIds) {
+        bucket.byLine[line] = ids.size;
+        for (const id of ids) everyone.add(id);
+      }
+      bucket.total = everyone.size;
+      return bucket;
+    };
   }
 
   const lines = [...linesPresent].sort();
-
-  /* Distinct people, per line and overall. The overall figure is NOT the sum of
-     the lines: one patient who asks the Marketing line and then the Paka line
-     is one person, and adding the columns would double-count them. */
-  const bucketFor = (key: string, label: string): Bucket => {
-    const byLineIds = seen.get(key);
-    const bucket = emptyBucket(key, label);
-    if (!byLineIds) return bucket;
-    const everyone = new Set<string>();
-    for (const [line, ids] of byLineIds) {
-      bucket.byLine[line] = ids.size;
-      for (const id of ids) everyone.add(id);
-    }
-    bucket.total = everyone.size;
-    return bucket;
-  };
 
   const now = new Date(Date.now() + MYT_OFFSET_MS);
   const todayKeys = mytKeys(new Date().toISOString());

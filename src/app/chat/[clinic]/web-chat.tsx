@@ -29,7 +29,14 @@ type Msg = {
   state?: "sending" | "failed";
 };
 
-const POLL_MS = 2500;
+// Adaptive polling keeps replies snappy (~3s while waiting for the bot)
+// while backing off up to 60s when idle and pausing after 30 min of quiet
+// so open browser tabs don't burn Supabase free-plan request quota.
+const POLL_ACTIVE_MS = 3_000;
+const POLL_WARM_MS = 10_000;
+const POLL_COOL_MS = 30_000;
+const POLL_IDLE_MS = 60_000;
+const POLL_STOP_AFTER_MS = 30 * 60_000;
 const TYPING_FOR_MS = 60_000;
 
 const QUICK = ["Waktu operasi klinik?", "Berapa harga konsultasi?", "Doktor bertugas hari ini?", "Lokasi klinik?"];
@@ -116,6 +123,8 @@ export function WebChat({ clinic, name }: { clinic: string; name: string }) {
   const [notice, setNotice] = useState<string | null>(null);
   const [openedAt] = useState(() => new Date().toISOString());
   const lastAt = useRef<string | null>(null);
+  const lastActivityAt = useRef<number>(0);
+  const typingRef = useRef<boolean>(false);
   const scroller = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const atBottom = useRef(true);
@@ -135,6 +144,7 @@ export function WebChat({ clinic, name }: { clinic: string; name: string }) {
     });
     const newest = incoming[incoming.length - 1].at;
     if (!lastAt.current || newest > lastAt.current) lastAt.current = newest;
+    lastActivityAt.current = Date.now();
     if (incoming.some((m) => !m.mine)) setTypingSince(null);
   }, []);
 
@@ -153,15 +163,58 @@ export function WebChat({ clinic, name }: { clinic: string; name: string }) {
   // Note where the link came from as soon as the page opens, before any message.
   useEffect(() => { rememberSource(clinic); }, [clinic]);
 
-  // Read the thread while the page is on screen; pause when it is not.
+  useEffect(() => {
+    typingRef.current = typingSince !== null;
+  }, [typingSince]);
+
+  // Adaptive polling while the page is visible; backs off when quiet and pauses when hidden.
   useEffect(() => {
     if (!session) return;
-    const first = setTimeout(() => void poll(), 0);
-    const t = setInterval(() => { if (document.visibilityState === "visible") void poll(); }, POLL_MS);
-    const onShow = () => { if (document.visibilityState === "visible") void poll(); };
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let stopped = false;
+
+    const nextDelay = (): number | null => {
+      if (typingRef.current) return POLL_ACTIVE_MS;
+      const idle = Date.now() - lastActivityAt.current;
+      if (idle < 45_000) return POLL_ACTIVE_MS;
+      if (idle < 120_000) return POLL_WARM_MS;
+      if (idle < 300_000) return POLL_COOL_MS;
+      if (idle < POLL_STOP_AFTER_MS) return POLL_IDLE_MS;
+      return null;
+    };
+
+    const schedule = (delay?: number) => {
+      if (stopped) return;
+      if (timer) clearTimeout(timer);
+      if (document.visibilityState !== "visible") return;
+      const wait = delay ?? nextDelay();
+      if (wait === null) return;
+      timer = setTimeout(async () => {
+        if (stopped || document.visibilityState !== "visible") return;
+        await poll();
+        schedule();
+      }, wait);
+    };
+
+    const onShow = () => {
+      if (document.visibilityState === "visible") {
+        lastActivityAt.current = Date.now();
+        void poll().finally(() => schedule());
+      } else if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    };
+
+    if (!lastActivityAt.current) lastActivityAt.current = Date.now();
+    schedule(0);
     document.addEventListener("visibilitychange", onShow);
-    return () => { clearTimeout(first); clearInterval(t); document.removeEventListener("visibilitychange", onShow); };
-  }, [session, poll]);
+    return () => {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onShow);
+    };
+  }, [session, poll, typingSince]);
 
   // Keep the newest message in view, as WhatsApp does — unless the patient
   // has scrolled up to read something.
@@ -189,6 +242,7 @@ export function WebChat({ clinic, name }: { clinic: string; name: string }) {
         setNotice(j.error ?? "Sila tunggu sebentar.");
       }
       if (!r.ok) throw new Error(String(r.status));
+      lastActivityAt.current = Date.now();
       setTypingSince(Date.now());
       void poll();
     } catch {

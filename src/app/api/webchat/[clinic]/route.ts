@@ -25,6 +25,30 @@ type Ctx = { params: Promise<{ clinic: string }> };
 
 const bad = (error: string, status = 400) => NextResponse.json({ error }, { status });
 
+// Warm-instance cache: (clinic:session) -> conversationId. Halves Supabase
+// queries on every webchat poll (messages only instead of conversations+messages).
+const CONV_CACHE_TTL_MS = 15 * 60_000;
+const CONV_CACHE_MAX = 500;
+const convCache = new Map<string, { id: string; at: number }>();
+
+function getCachedConv(key: string): string | null {
+  const hit = convCache.get(key);
+  if (!hit) return null;
+  if (Date.now() - hit.at > CONV_CACHE_TTL_MS) {
+    convCache.delete(key);
+    return null;
+  }
+  return hit.id;
+}
+
+function setCachedConv(key: string, id: string): void {
+  if (convCache.size >= CONV_CACHE_MAX) {
+    const oldest = convCache.keys().next().value;
+    if (oldest) convCache.delete(oldest);
+  }
+  convCache.set(key, { id, at: Date.now() });
+}
+
 /** The visitor's thread, oldest first; `after` (ISO time) returns only newer ones. */
 export async function GET(request: Request, { params }: Ctx) {
   const { clinic } = await params;
@@ -34,7 +58,12 @@ export async function GET(request: Request, { params }: Ctx) {
   if (!isSessionId(session)) return bad("bad session");
 
   const admin = createAdminClient();
-  const conversationId = await findWebConversation(admin, clinic, session);
+  const cacheKey = `${clinic}:${session}`;
+  let conversationId = getCachedConv(cacheKey);
+  if (!conversationId) {
+    conversationId = await findWebConversation(admin, clinic, session);
+    if (conversationId) setCachedConv(cacheKey, conversationId);
+  }
   if (!conversationId) return NextResponse.json({ messages: [] });
 
   let q = admin
@@ -80,6 +109,7 @@ export async function POST(request: Request, { params }: Ctx) {
   try {
     // the source only matters on the first message, when the thread is made and tagged
     conversationId = await ensureWebConversation(admin, clinic, body.s, webSource(body.src));
+    setCachedConv(`${clinic}:${body.s}`, conversationId);
   } catch (err) {
     console.error("[webchat] open conversation failed:", err);
     return bad("could not start the chat", 500);

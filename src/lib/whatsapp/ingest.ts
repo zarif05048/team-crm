@@ -4,6 +4,9 @@ import type { BotTrigger } from "@/lib/ai/bot";
 
 type Admin = ReturnType<typeof createAdminClient>;
 
+// Warm-instance cache: phone_number_id -> whatsapp_numbers.id (lines never change id).
+const numberIdCache = new Map<string, string>();
+
 /**
  * Process a full WhatsApp webhook body: store inbound messages and apply
  * delivery-status updates. Uses the service-role client (bypasses RLS).
@@ -94,12 +97,18 @@ async function ensureNumber(
   displayPhone: string | undefined,
   wabaId: string,
 ): Promise<string> {
+  const cached = numberIdCache.get(phoneNumberId);
+  if (cached) return cached;
+
   const { data: existing } = await supabase
     .from("whatsapp_numbers")
     .select("id")
     .eq("phone_number_id", phoneNumberId)
     .maybeSingle();
-  if (existing) return existing.id;
+  if (existing) {
+    numberIdCache.set(phoneNumberId, existing.id);
+    return existing.id;
+  }
 
   const { data, error } = await supabase
     .from("whatsapp_numbers")
@@ -112,6 +121,7 @@ async function ensureNumber(
     .select("id")
     .single();
   if (error) throw new Error(`ensureNumber: ${error.message}`);
+  numberIdCache.set(phoneNumberId, data.id);
   return data.id;
 }
 
@@ -122,19 +132,28 @@ async function ensureContact(
 ): Promise<string> {
   const { data: existing } = await supabase
     .from("contacts")
-    .select("id, name")
+    .select("id, name, phone_number, profile_name")
     .eq("wa_id", waId)
     .maybeSingle();
 
   if (existing) {
-    // Cloud API sender IDs are phone numbers. Refresh the verified number
-    // together with any missing profile name, checking the write result.
-    const { error } = await supabase.from("contacts").update({
-      phone_number: waId,
-      ...(profileName && !existing.name ? { profile_name: profileName } : {}),
-      updated_at: new Date().toISOString(),
-    }).eq("id", existing.id);
-    if (error) throw new Error(`ensureContact: ${error.message}`);
+    // Only write when something actually changed — contacts is in supabase_realtime,
+    // so an unconditional update on every inbound message wastes writes and triggers
+    // unnecessary Pipeline board refreshes.
+    const needsPhone = existing.phone_number !== waId;
+    const needsProfile =
+      Boolean(profileName) && !existing.name && existing.profile_name !== profileName;
+    if (needsPhone || needsProfile) {
+      const { error } = await supabase
+        .from("contacts")
+        .update({
+          ...(needsPhone ? { phone_number: waId } : {}),
+          ...(needsProfile ? { profile_name: profileName } : {}),
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", existing.id);
+      if (error) throw new Error(`ensureContact: ${error.message}`);
+    }
     return existing.id;
   }
 

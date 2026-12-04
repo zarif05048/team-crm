@@ -40,6 +40,8 @@ async function runCleanup(request: Request) {
   const retentionDays = Number(process.env.MESSAGE_RETENTION_DAYS) || 365;
   const msgCutoff = new Date(Date.now() - retentionDays * 86_400_000).toISOString();
   const outboxCutoff = new Date(Date.now() - 30 * 86_400_000).toISOString();
+  const cronRunsCutoff = new Date(Date.now() - 14 * 86_400_000).toISOString();
+  const receiptsCutoff = new Date(Date.now() - 90 * 86_400_000).toISOString();
 
   const sb = createAdminClient();
 
@@ -95,6 +97,18 @@ async function runCleanup(request: Request) {
     return NextResponse.json({ ok: false, stage: "bridge_outbox", error: outErr.message }, { status: 500 });
   }
 
+  // Prune old cron_runs audit rows (> 14 days) and CMS booking dedupe receipts (> 90 days)
+  // so small operational tables never accumulate indefinitely on the 500 MB free DB.
+  const { count: cronRunsDeleted } = await sb
+    .from("cron_runs")
+    .delete({ count: "exact" })
+    .lt("created_at", cronRunsCutoff);
+
+  const { count: receiptsDeleted } = await sb
+    .from("cms_pipeline_booking_receipts")
+    .delete({ count: "exact" })
+    .lt("processed_at", receiptsCutoff);
+
   await logCronRun({
     job: "cleanup",
     triggeredBy: auth.triggeredBy,
@@ -103,6 +117,8 @@ async function runCleanup(request: Request) {
       retentionDays,
       messagesDeleted: messagesDeleted ?? 0,
       outboxDeleted: outboxDeleted ?? 0,
+      cronRunsDeleted: cronRunsDeleted ?? 0,
+      receiptsDeleted: receiptsDeleted ?? 0,
       movedToNoResponse: noResponse.moved,
       ...(noResponse.error ? { noResponseError: noResponse.error } : {}),
       tiktokRenewed: tiktok.renewed,
@@ -118,6 +134,8 @@ async function runCleanup(request: Request) {
     messageCutoff: msgCutoff,
     messagesDeleted: messagesDeleted ?? 0,
     outboxDeleted: outboxDeleted ?? 0,
+    cronRunsDeleted: cronRunsDeleted ?? 0,
+    receiptsDeleted: receiptsDeleted ?? 0,
     movedToNoResponse: noResponse.moved,
     noResponseError: noResponse.error ?? null,
     tiktokRenewed: tiktok.renewed,

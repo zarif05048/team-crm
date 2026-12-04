@@ -35,7 +35,7 @@ import { createClient } from "@/lib/supabase/client";
  */
 const TICK_MS = 60_000; // how often the safety net wakes up to decide
 const DOWN_POLL_MS = 60_000; // refresh cadence while realtime is broken
-const HEALTHY_POLL_MS = 300_000; // refresh cadence while realtime is live
+const HEALTHY_POLL_MS = 600_000; // refresh cadence while realtime is live (10m safety net)
 // Bursts are the norm — an inbound message and the bot's reply land seconds
 // apart — so coalesce generously. Each refresh is a round of server queries.
 const COALESCE_MS = 2_000;

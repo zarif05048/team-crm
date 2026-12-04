@@ -7,25 +7,18 @@ import type { Message } from "@/lib/types";
 import type { NoteWithAuthor } from "@/lib/data/notes";
 
 /**
- * Paint new messages and notes in the OPEN thread the moment Realtime delivers
- * them, from the payload itself.
+ * Paint new messages, delivery-tick updates, and notes in the OPEN thread the
+ * moment Realtime delivers them, directly from the event payload.
  *
- * Before this, every incoming message went: realtime event → router.refresh()
- * → the whole route re-queried in Singapore → RSC payload back → repaint. That
- * is a second or more of "nothing is happening" on every message, on top of the
- * 2s burst-coalescing delay. The row is already in the event, so we render it
- * immediately and let the refresh follow at its own pace to reconcile the rest
- * (delivery ticks, conversation list order, unread badges).
- *
- * Merge rule: the SERVER's copy always wins for rows it already has — a refresh
- * happens after our event, so its row is at least as fresh. Live rows only fill
- * in what the server hasn't caught up with yet, which is exactly the message
- * that just arrived.
- *
- * This is also where the thread's messages/notes subscriptions live now (they
- * used to be in RealtimeRefresh). Keep them in ONE place: Realtime ships whole
- * rows to every subscriber, so a second subscription would double the egress
- * for every message on every open device.
+ * Free-tier Supabase egress care:
+ * - Delivery status updates (sent -> delivered -> read) are applied in memory
+ *   without calling notifyInboxChange(), eliminating 2-3 full router.refresh()
+ *   cycles per outbound message on every open device.
+ * - New message inserts ALREADY update public.conversations via the
+ *   messages_touch_conversation trigger, which RealtimeRefresh already hears;
+ *   so messages INSERT does not need to schedule a duplicate refresh here.
+ * - Only notes (which do not update conversations) and message deletes call
+ *   notifyInboxChange().
  */
 
 interface LiveRows {
@@ -36,6 +29,14 @@ interface LiveRows {
 }
 
 const EMPTY: Pick<LiveRows, "messages" | "notes"> = { messages: {}, notes: {} };
+
+const STATUS_RANK: Record<string, number> = {
+  received: 1,
+  sent: 1,
+  delivered: 2,
+  read: 3,
+  failed: 4,
+};
 
 export function useThreadRealtime(
   conversationId: string,
@@ -76,9 +77,14 @@ export function useThreadRealtime(
         }
         return { ...base, [key]: rows };
       });
-      // Let the shared refresher reconcile the rest of the UI on its own
-      // schedule (list preview, unread counts, delivery ticks).
-      notifyInboxChange();
+
+      // Notes don't touch conversations, so they need a refresh to pick up
+      // author profiles. Message INSERTs already fire a conversations Realtime
+      // event via trigger, and message UPDATEs (delivery ticks) are merged
+      // directly in memory above — no server refresh required.
+      if (key === "notes" || payload.eventType === "DELETE") {
+        notifyInboxChange();
+      }
     };
 
     (async () => {
@@ -125,21 +131,56 @@ export function useThreadRealtime(
   }, [conversationId]);
 
   const messages = useMemo(
-    () => merge(serverMessages, current.messages),
+    () => mergeMessages(serverMessages, current.messages),
     [serverMessages, current.messages],
   );
   const notes = useMemo(
-    () => merge(serverNotes, current.notes),
+    () => mergeNotes(serverNotes, current.notes),
     [serverNotes, current.notes],
   );
   return { messages, notes };
 }
 
-/** Server rows, plus any live row the server hasn't returned yet. */
-function merge<T extends { id: string; created_at: string }>(
-  server: T[],
-  live: Record<string, T>,
-): T[] {
+/**
+ * Merge server messages with live realtime rows:
+ * - New messages not yet returned by the server are appended in timestamp order.
+ * - For existing messages, monotonic delivery-status upgrades (sent -> delivered -> read)
+ *   from live UPDATE payloads are applied in memory without triggering a refresh.
+ */
+function mergeMessages(
+  server: Message[],
+  live: Record<string, Message>,
+): Message[] {
+  const liveValues = Object.values(live);
+  if (liveValues.length === 0) return server;
+
+  let changed = false;
+  const known = new Set<string>();
+  const updated = server.map((row) => {
+    known.add(row.id);
+    const hit = live[row.id];
+    if (!hit) return row;
+    const serverRank = STATUS_RANK[row.status ?? ""] ?? 0;
+    const liveRank = STATUS_RANK[hit.status ?? ""] ?? 0;
+    if (liveRank > serverRank && hit.status !== row.status) {
+      changed = true;
+      return { ...row, status: hit.status };
+    }
+    return row;
+  });
+
+  const extra = liveValues.filter((r) => !known.has(r.id));
+  if (extra.length === 0) return changed ? updated : server;
+  return [...updated, ...extra].sort((a, b) =>
+    a.created_at.localeCompare(b.created_at),
+  );
+}
+
+/** Server notes, plus any live note the server hasn't returned yet. */
+function mergeNotes(
+  server: NoteWithAuthor[],
+  live: Record<string, NoteWithAuthor>,
+): NoteWithAuthor[] {
   const known = new Set(server.map((r) => r.id));
   const extra = Object.values(live).filter((r) => !known.has(r.id));
   if (extra.length === 0) return server;

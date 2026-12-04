@@ -1,7 +1,8 @@
 import { createClient } from "@/lib/supabase/server";
 import type { Contact, LeadStage } from "@/lib/types";
 
-export interface ContactRow extends Contact {
+export interface ContactRow
+  extends Pick<Contact, "id" | "wa_id" | "phone_number" | "name" | "profile_name"> {
   conversation_id: string | null;
   stage: LeadStage | null;
   last_activity: string | null;
@@ -13,7 +14,8 @@ export async function getContacts(): Promise<ContactRow[]> {
   const { data, error } = await supabase
     .from("contacts")
     .select(
-      `*, conversations(id, stage, last_message_at)`,
+      `id, wa_id, phone_number, name, profile_name,
+       conversations(id, stage, last_message_at)`,
     )
     .order("created_at", { ascending: false })
     .limit(500);
@@ -33,7 +35,11 @@ export async function getContacts(): Promise<ContactRow[]> {
       .slice()
       .sort((a, b) => b.last_message_at.localeCompare(a.last_message_at))[0];
     return {
-      ...(c as unknown as Contact),
+      id: c.id as string,
+      wa_id: c.wa_id as string,
+      phone_number: (c.phone_number as string | null) ?? null,
+      name: (c.name as string | null) ?? null,
+      profile_name: (c.profile_name as string | null) ?? null,
       conversation_id: latest?.id ?? null,
       stage: latest?.stage ?? null,
       last_activity: latest?.last_message_at ?? null,

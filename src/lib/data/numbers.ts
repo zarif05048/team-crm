@@ -1,16 +1,7 @@
-import { createClient } from "@/lib/supabase/server";
+import { getCachedWhatsappNumbers } from "@/lib/data/cache";
 import type { WhatsappNumber } from "@/lib/types";
 
-/** Connected WhatsApp Business numbers. */
+/** Connected WhatsApp Business numbers (cached 5m; invalidated on Settings edits). */
 export async function getWhatsappNumbers(): Promise<WhatsappNumber[]> {
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("whatsapp_numbers")
-    .select("*")
-    .order("created_at", { ascending: true });
-  if (error) {
-    console.error("[data] getWhatsappNumbers:", error.message);
-    return [];
-  }
-  return (data as WhatsappNumber[]) ?? [];
+  return getCachedWhatsappNumbers();
 }

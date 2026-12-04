@@ -13,6 +13,21 @@ import { sendSocial } from "@/lib/social/send";
 
 export type SendState = { ok: boolean; error?: string; conversationId?: string };
 
+/** Local JWT check via getClaims() — avoids a Supabase Auth network hit on every action. */
+async function getSignedInUserId(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+): Promise<string | null> {
+  if (typeof supabase.auth.getClaims === "function") {
+    const { data, error } = await supabase.auth.getClaims();
+    if (error || !data?.claims?.sub) return null;
+    return String(data.claims.sub);
+  }
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  return user?.id ?? null;
+}
+
 interface ConvForSend {
   id: string;
   last_inbound_at: string | null;
@@ -22,10 +37,9 @@ interface ConvForSend {
 
 async function loadConversation(conversationId: string) {
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return { error: "Not signed in." as const };
+  const userId = await getSignedInUserId(supabase);
+  if (!userId) return { error: "Not signed in." as const };
+  const user = { id: userId };
 
   const { data, error } = await supabase
     .from("conversations")
@@ -239,7 +253,8 @@ async function sendViaBridge(
   await admin
     .from("conversations")
     .update({ bot_enabled: false })
-    .eq("id", conversationId);
+    .eq("id", conversationId)
+    .eq("bot_enabled", true);
 
   return { ok: true };
 }
@@ -290,10 +305,8 @@ export async function assignConversation(
   assigneeId: string | null,
 ): Promise<ActionState> {
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return { ok: false, error: "Not signed in." };
+  const userId = await getSignedInUserId(supabase);
+  if (!userId) return { ok: false, error: "Not signed in." };
 
   const { error } = await supabase
     .from("conversations")
@@ -312,15 +325,16 @@ export async function markConversationRead(
   conversationId: string,
 ): Promise<ActionState> {
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return { ok: false, error: "Not signed in." };
+  const userId = await getSignedInUserId(supabase);
+  if (!userId) return { ok: false, error: "Not signed in." };
 
+  // Only write when unread_count > 0 so already-read threads emit zero
+  // conversations UPDATE events and zero Realtime refreshes across devices.
   const { error } = await supabase
     .from("conversations")
     .update({ last_read_at: new Date().toISOString() })
-    .eq("id", conversationId);
+    .eq("id", conversationId)
+    .gt("unread_count", 0);
   if (error) return { ok: false, error: error.message }; // pre-migration: column missing
   return { ok: true };
 }
@@ -331,15 +345,14 @@ export async function setConversationStatus(
   status: "open" | "closed",
 ): Promise<ActionState> {
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return { ok: false, error: "Not signed in." };
+  const userId = await getSignedInUserId(supabase);
+  if (!userId) return { ok: false, error: "Not signed in." };
 
   const { error } = await supabase
     .from("conversations")
     .update({ status })
-    .eq("id", conversationId);
+    .eq("id", conversationId)
+    .neq("status", status);
   if (error) return { ok: false, error: error.message };
   return { ok: true };
 }
@@ -354,14 +367,12 @@ export async function addNote(
   if (!text) return { ok: false, error: "Note is empty." };
 
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return { ok: false, error: "Not signed in." };
+  const userId = await getSignedInUserId(supabase);
+  if (!userId) return { ok: false, error: "Not signed in." };
 
   const { error } = await supabase.from("notes").insert({
     conversation_id: conversationId,
-    author_id: user.id,
+    author_id: userId,
     body: text,
     mentions,
   });
@@ -380,10 +391,8 @@ export async function setPatientStage(
 ): Promise<ActionState> {
   if (!conversationIds.length) return { ok: true };
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return { ok: false, error: "Not signed in." };
+  const userId = await getSignedInUserId(supabase);
+  if (!userId) return { ok: false, error: "Not signed in." };
 
   // Record today's date only for patients actually entering Follow Up, so a
   // same-column drop preserves a date staff already edited.
@@ -420,10 +429,8 @@ export async function removeFromPipeline(
   if (!isPipelineKey(pipeline)) return { ok: false, error: "Unknown pipeline." };
   const board = PIPELINES[pipeline];
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return { ok: false, error: "Not signed in." };
+  const userId = await getSignedInUserId(supabase);
+  if (!userId) return { ok: false, error: "Not signed in." };
 
   const admin = createAdminClient();
   // Mark first: if the tag went and this failed, the next message would
@@ -463,15 +470,14 @@ export async function setBotEnabled(
   enabled: boolean,
 ): Promise<ActionState> {
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return { ok: false, error: "Not signed in." };
+  const userId = await getSignedInUserId(supabase);
+  if (!userId) return { ok: false, error: "Not signed in." };
 
   const { error } = await supabase
     .from("conversations")
     .update({ bot_enabled: enabled })
-    .eq("id", conversationId);
+    .eq("id", conversationId)
+    .neq("bot_enabled", enabled);
   if (error) return { ok: false, error: error.message };
   return { ok: true };
 }
@@ -488,10 +494,8 @@ export async function setStaffChat(
   on: boolean,
 ): Promise<ActionState> {
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return { ok: false, error: "Not signed in." };
+  const userId = await getSignedInUserId(supabase);
+  if (!userId) return { ok: false, error: "Not signed in." };
 
   const admin = createAdminClient();
   const { data: tag } = await admin
@@ -508,7 +512,8 @@ export async function setStaffChat(
     await admin
       .from("conversations")
       .update({ bot_enabled: false })
-      .eq("id", conversationId);
+      .eq("id", conversationId)
+      .eq("bot_enabled", true);
   } else {
     if (tag)
       await admin
@@ -519,7 +524,8 @@ export async function setStaffChat(
     await admin
       .from("conversations")
       .update({ bot_enabled: true })
-      .eq("id", conversationId);
+      .eq("id", conversationId)
+      .eq("bot_enabled", false);
   }
   return { ok: true };
 }
@@ -537,10 +543,8 @@ export async function addTag(
   if (!name) return { ok: false, error: "Tag is empty." };
 
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return { ok: false, error: "Not signed in." };
+  const userId = await getSignedInUserId(supabase);
+  if (!userId) return { ok: false, error: "Not signed in." };
 
   const admin = createAdminClient();
   const palette = ["#0ea5e9", "#8b5cf6", "#f59e0b", "#10b981", "#ef4444", "#ec4899"];
@@ -660,10 +664,8 @@ export async function removeTag(
   tagId: string,
 ): Promise<ActionState> {
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return { ok: false, error: "Not signed in." };
+  const userId = await getSignedInUserId(supabase);
+  if (!userId) return { ok: false, error: "Not signed in." };
 
   const admin = createAdminClient();
   const { error } = await admin

@@ -2,6 +2,7 @@
 
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { CACHE_TAGS, invalidateLookupCache } from "@/lib/data/cache";
 import type { Role } from "@/lib/types";
 
 export type AdminState = { ok: boolean; error?: string };
@@ -50,6 +51,7 @@ export async function createMember(
     .from("profiles")
     .update({ full_name: fullName.trim(), role })
     .eq("id", data.user.id);
+  invalidateLookupCache(CACHE_TAGS.team);
   return { ok: true };
 }
 
@@ -68,6 +70,7 @@ export async function updateMemberRole(
     .update({ role })
     .eq("id", userId);
   if (error) return { ok: false, error: error.message };
+  invalidateLookupCache(CACHE_TAGS.team);
   return { ok: true };
 }
 
@@ -80,6 +83,7 @@ export async function removeMember(userId: string): Promise<AdminState> {
   const admin = createAdminClient();
   const { error } = await admin.auth.admin.deleteUser(userId);
   if (error) return { ok: false, error: error.message };
+  invalidateLookupCache(CACHE_TAGS.team);
   return { ok: true };
 }
 
@@ -99,6 +103,7 @@ export async function createCannedReply(
     created_by: auth.userId,
   });
   if (error) return { ok: false, error: error.message };
+  invalidateLookupCache(CACHE_TAGS.canned);
   return { ok: true };
 }
 
@@ -109,6 +114,7 @@ export async function deleteCannedReply(id: string): Promise<AdminState> {
   const admin = createAdminClient();
   const { error } = await admin.from("canned_replies").delete().eq("id", id);
   if (error) return { ok: false, error: error.message };
+  invalidateLookupCache(CACHE_TAGS.canned);
   return { ok: true };
 }
 
@@ -127,6 +133,7 @@ export async function renameNumber(
     .update({ display_name: displayName.trim() })
     .eq("id", id);
   if (error) return { ok: false, error: error.message };
+  invalidateLookupCache(CACHE_TAGS.numbers);
   return { ok: true };
 }
 

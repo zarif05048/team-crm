@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
+import { getAuthUser } from "@/lib/supabase/auth";
 import { malaysiaDate, validCalendarDate } from "@/lib/pipeline-follow-up";
 
 type SaveResult = { ok: boolean; error?: string };
@@ -26,7 +27,7 @@ export async function savePipelineFollowUp(
     return { ok: false, error: "A completed follow-up cannot be in the future." };
   }
   const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await getAuthUser(supabase);
   if (!user) return { ok: false, error: "Not signed in." };
 
   // Today's follow-up uses the actual time, so an earlier reply today cannot count

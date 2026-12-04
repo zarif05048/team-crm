@@ -8,23 +8,22 @@
 // writes nothing.
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { BotTrigger } from "@/lib/ai/bot";
-import { accessTokenFor, noteAccountError } from "./accounts";
+import { accessTokenForRow, listAccountsWithTokens, noteAccountError } from "./accounts";
 import { googleReviewEvents } from "./events";
 import { listGoogleReviews } from "./google";
 import { ingestSocialEvent } from "./ingest";
-import { messageId, type SocialClinic } from "./lines";
+import { messageId } from "./lines";
 
 type Admin = ReturnType<typeof createAdminClient>;
 
 export interface ReviewSync { profiles: number; seen: number; failed: string[]; triggers: BotTrigger[] }
 
 export async function syncGoogleReviews(admin: Admin = createAdminClient()): Promise<ReviewSync> {
-  const { data } = await admin.from("channel_accounts").select("external_id, clinic, name").eq("provider", "google");
-  const rows = (data as { external_id: string; clinic: SocialClinic; name: string | null }[] | null) ?? [];
+  const rows = await listAccountsWithTokens(admin, "google");
   const result: ReviewSync = { profiles: rows.length, seen: 0, failed: [], triggers: [] };
   for (const row of rows) {
     try {
-      const token = await accessTokenFor("google", row.external_id, admin);
+      const token = await accessTokenForRow(admin, row);
       const reviews = await listGoogleReviews(token, row.external_id);
       // oldest first, so each thread's messages arrive in the order they happened
       const events = [...reviews].reverse().flatMap((r) => googleReviewEvents(row.external_id, r));

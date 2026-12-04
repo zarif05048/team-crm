@@ -28,7 +28,7 @@ async function run() {
   const r = await syncGoogleReviews(admin);
   if (r.triggers.length) after(async () => { for (const t of r.triggers) await runBotReply(t); });
   if (r.failed.length) console.error("[google-reviews] failed:", r.failed.join(" | "));
-  await admin.from("cron_runs").delete().eq("job", JOB).lt("created_at", new Date(Date.now() - 7 * 86_400_000).toISOString());
+  // Old cron_runs rows are pruned once a day in /api/cron/cleanup instead of every sync tick.
   return NextResponse.json({ ok: true, profiles: r.profiles, seen: r.seen, forBot: r.triggers.length, failed: r.failed.length });
 }
 
