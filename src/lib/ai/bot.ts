@@ -95,9 +95,58 @@ export interface BotTrigger {
   waMessageId: string;
 }
 
-/** Rapid consecutive messages within this window get one combined reply. */
-const BATCH_DELAY_MS = 2500;
+/**
+ * Adaptive wait so patients finish typing multi-bubble messages before Hana
+ * analyses everything together and sends one comprehensive reply:
+ * - Initial wait: 6s (immediately yields if another message arrives meanwhile)
+ * - WhatsApp / Facebook / TikTok: +6s extra = 12s total (+12s = 18s for short
+ *   standalone openers like "Assalamualaikum" / "Nak tanya" while they type
+ *   their actual question)
+ * - Google Web Chat: 6s total (10s for standalone openers)
+ * - Google Reviews: 0s extra (a review is already a finished post)
+ */
+const BATCH_DELAY_MS = 6_000;
+const EXTRA_WAIT_SOCIAL_MS = 6_000;
+const EXTRA_WAIT_OPENER_SOCIAL_MS = 12_000;
+const EXTRA_WAIT_OPENER_WEB_MS = 4_000;
 const HISTORY_LIMIT = 30;
+
+/**
+ * True when the patient's latest message is just a short opener/greeting with
+ * no actual question yet (e.g. "Assalamualaikum", "Hi", "Nak tanya"), meaning
+ * they are very likely still typing their real question right behind it.
+ */
+export function isIncompleteOpener(body: string | null | undefined): boolean {
+  const raw = (body ?? "").trim();
+  if (!raw || raw.length > 45) return false;
+  // Numbers or digits usually signal a concrete query (time, age, price, IC).
+  if (/\d/.test(raw)) return false;
+  const cleaned = raw
+    .toLowerCase()
+    .replace(/[.,!?…~'"()\-–—]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!cleaned) return false;
+  const words = cleaned.split(" ");
+  if (words.length > 5) return false;
+  const OPENER_RE =
+    /^(?:(?:as+|a)?s+al+am(?:u\s*al+aik+um|ualaikum)?|salam|slm|ws(?:lm|alam)?|hi+|he+y+|hel+o+|hai+|hye+|selamat\s+(?:pagi|tengah\s*hari|petang|malam)|good\s+(?:morning|afternoon|evening)|admin|klinik|clinic|doktor|doctor|dr|sis|kak|cik|encik|puan|tuan|maaf\s*(?:ganggu|tanya)?|excuse\s+me|sorry\s+to\s+bother)(?:\s+(?:admin|klinik|clinic|doktor|doctor|dr|sis|kak|cik|encik|puan|tuan|hijraa|ya|ye|je|saja|nk|nak|tanya|tumpang\s+tanya|boleh\s+tanya|blh\s+tanya|can\s+i\s+ask|i\s+want\s+to\s+ask))*\s*$|^(?:(?:hai|hi|hello|salam|slm|assalamualaikum|maaf|excuse\s+me)\s+)?(?:nk|nak|saya\s+nak|sy\s+nak|tumpang|boleh|blh|bole|can\s+i|i\s+want\s+to|want\s+to)\s+(?:tanya|bertanya|ask)(?:\s+(?:sikit|skit|satu|something|a\s+question|soalan|ya|ye|boleh|blh|admin|sis|kak|doktor|dr|klinik))?\s*$/;
+  return OPENER_RE.test(cleaned);
+}
+
+/** Extra wait (on top of BATCH_DELAY_MS) based on channel and message completeness. */
+export function extraBatchWaitMs(
+  phoneNumberId: string | null | undefined,
+  latestBody: string | null | undefined,
+): number {
+  const social = socialLineOf(phoneNumberId);
+  if (social?.provider === "greviews") return 0;
+  const opener = isIncompleteOpener(latestBody);
+  if (webClinicOf(phoneNumberId)) {
+    return opener ? EXTRA_WAIT_OPENER_WEB_MS : 0;
+  }
+  return opener ? EXTRA_WAIT_OPENER_SOCIAL_MS : EXTRA_WAIT_SOCIAL_MS;
+}
 const MAX_TOOL_ROUNDS = 4;
 /** How long a bot-off thread must stay quiet before the bot auto-resumes. */
 const REENABLE_AFTER_MS =
@@ -316,6 +365,23 @@ export async function runBotReply(trigger: BotTrigger): Promise<void> {
     // Also covers staff/bot having already replied (newest would be outbound).
     if (history[0].wa_message_id !== trigger.waMessageId) return;
 
+    const convNumber = conv.whatsapp_number as unknown as {
+      phone_number_id: string;
+    };
+    const extraWait = extraBatchWaitMs(convNumber.phone_number_id, history[0].body);
+    if (extraWait > 0) {
+      await sleep(extraWait);
+      const { data: latestRow } = await supabase
+        .from("messages")
+        .select("wa_message_id")
+        .eq("conversation_id", trigger.conversationId)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      // A newer message arrived while waiting — let that run reply to the full batch.
+      if (latestRow && latestRow.wa_message_id !== trigger.waMessageId) return;
+    }
+
     // Bot is off (handed to staff / manual pause / spam). Decide whether to
     // auto-resume: stay off if this is an internal staff chat ("staff" tag —
     // the contact is a clinic staff member, never a bot conversation) or spam;
@@ -397,14 +463,33 @@ export async function runBotReply(trigger: BotTrigger): Promise<void> {
       phoneNumber: contact.phone_number,
       phoneNumberId: number.phone_number_id,
     };
+    const runState = { sideEffect: false };
     const modelText = await converse(
       supabase,
       trigger.conversationId,
       sendCtx,
       messages,
       webChatNote(number.phone_number_id) ?? socialChatNote(number.phone_number_id),
+      runState,
     );
     if (!modelText) return;
+
+    // If the patient sent another message WHILE Claude was still thinking (and
+    // no booking/alert/leaflet side-effect already fired), yield so the newer
+    // message's run analyses everything together and sends one unified reply.
+    if (!runState.sideEffect && socialLineOf(number.phone_number_id)?.provider !== "greviews") {
+      const { data: latestNow } = await supabase
+        .from("messages")
+        .select("wa_message_id")
+        .eq("conversation_id", trigger.conversationId)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (latestNow && latestNow.wa_message_id !== trigger.waMessageId) {
+        console.log(`[bot] yielding ${trigger.conversationId} — newer message arrived while drafting`);
+        return;
+      }
+    }
     // A duty answer naming a doctor who is not on the rota for that clinic and
     // day is replaced with the rota itself (roster.ts, THE DUTY GUARD).
     const guarded = await guardDutyReply(patientTexts, modelText);
@@ -507,6 +592,7 @@ async function converse(
   sendCtx: SendContext,
   messages: DatedMessage[],
   channelNote: string | null = null,
+  runState?: { sideEffect: boolean },
 ): Promise<string | null> {
   const context = buildConversationContext(messages, Date.now());
   messages = context.messages as Anthropic.MessageParam[];
@@ -531,7 +617,7 @@ ${rules}` : "");
     // here is only the Anthropic fallback (model.ts).
     const response = await createMessage({
       model: "claude-sonnet-5",
-      max_tokens: 1024,
+      max_tokens: 1536,
       system: [
         {
           type: "text",
@@ -575,6 +661,9 @@ ${rules}` : "");
     messages.push({ role: "assistant", content: response.content });
     const results: Anthropic.ToolResultBlockParam[] = [];
     for (const tool of toolUses) {
+      if (["book_appointment", "book_minor_surgery", "send_leaflet", "alert_staff"].includes(tool.name)) {
+        if (runState) runState.sideEffect = true;
+      }
       const output = await executeTool(supabase, conversationId, sendCtx, tool, isPekaB40Enquiry(context.activeHistory as Anthropic.MessageParam[]), patientTexts);
       results.push({
         type: "tool_result",
