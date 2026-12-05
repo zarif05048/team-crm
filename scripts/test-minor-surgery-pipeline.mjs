@@ -162,4 +162,11 @@ const formattedFallback = minorSurgeryMod.formatConversationTags(
 check("UI bubble falls back to Sunat from message preview before backfill",
   JSON.parse(JSON.stringify(formattedFallback.map((t) => t.name))), ["Sunat"]);
 
+const formattedOthers = minorSurgeryMod.formatConversationTags(
+  [{ id: "2", name: "minor-surgery", color: "#0d9488" }, { id: "3", name: "minor-surgery:others", color: "#4f46e5" }],
+  "cabut kuku",
+);
+check("UI bubble displays Minor Surgery (Others) for others category",
+  JSON.parse(JSON.stringify(formattedOthers.map((t) => t.name))), ["Minor Surgery (Others)"]);
+
 console.log(`\nAll ${checks} minor-surgery pipeline checks passed.`);

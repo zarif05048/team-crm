@@ -26,7 +26,7 @@ export const MINOR_SURGERY_CATEGORIES: readonly MinorSurgeryMeta[] = [
   { key: "sunat", tag: "minor-surgery:sunat", label: "Sunat", color: "#0d9488" },
   { key: "chalazion", tag: "minor-surgery:chalazion", label: "Chalazion", color: "#7c3aed" },
   { key: "lump-and-bumps", tag: "minor-surgery:lump-and-bumps", label: "Lump and Bumps", color: "#ea580c" },
-  { key: "others", tag: "minor-surgery:others", label: "Others", color: "#4f46e5" },
+  { key: "others", tag: "minor-surgery:others", label: "Minor Surgery (Others)", color: "#4f46e5" },
 ] as const;
 
 export const MINOR_SURGERY_BY_KEY: Record<MinorSurgeryCategory, MinorSurgeryMeta> = {
@@ -55,6 +55,7 @@ export function minorSurgeryCategoryFromLabel(name: string): MinorSurgeryCategor
   if (n === "sunat" || n === "khatan") return "sunat";
   if (n === "chalazion") return "chalazion";
   if (n === "lump and bumps" || n === "lumps and bumps" || n === "lump & bumps") return "lump-and-bumps";
+  if (n === "minor surgery (others)" || n === "minor-surgery (others)") return "others";
   return null;
 }
 
