@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import { Avatar } from "@/components/ui/avatar";
 import { Highlight } from "@/components/ui/highlight";
 import { CHANNEL_TAG, LineBadge, lineTone } from "@/components/ui/line-badge";
+import { formatConversationTags } from "@/lib/minor-surgery";
 import { cn, formatTime } from "@/lib/utils";
 import type { ConversationListRow } from "@/lib/data/conversations";
 
@@ -41,7 +42,10 @@ export function ConversationList({
         const outbound = c.last_message?.direction === "outbound";
         const tone = lineTone(c.whatsapp_number?.display_name);
         // the tag every thread on this line carries says what the badge already says
-        const tags = c.tags.filter((t) => t.name !== CHANNEL_TAG[tone]);
+        const tags = formatConversationTags(
+          c.tags.filter((t) => t.name !== CHANNEL_TAG[tone]),
+          preview,
+        );
         return (
           <li key={c.id}>
             <Link

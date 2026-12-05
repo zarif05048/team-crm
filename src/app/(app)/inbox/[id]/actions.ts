@@ -5,7 +5,15 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { sendText, sendTemplate } from "@/lib/whatsapp/send";
 import { addToTcaList } from "@/lib/sheets/tca";
 import { isWindowOpen, type LeadStage } from "@/lib/types";
-import { PIPELINES, isPipelineKey, type PipelineKey } from "@/lib/data/conversations";
+import { MINOR_SURGERY_TAG, PIPELINES, isPipelineKey, type PipelineKey } from "@/lib/data/conversations";
+import {
+  classifyMinorSurgery,
+  isMinorSurgeryCategory,
+  MINOR_SURGERY_BY_KEY,
+  MINOR_SURGERY_SUBTAG_NAMES,
+  minorSurgeryCategoryFromLabel,
+  type MinorSurgeryCategory,
+} from "@/lib/minor-surgery";
 import { recordBookingStage } from "@/lib/pipeline-booking";
 import { isWeb } from "@/lib/webchat";
 import { SOCIAL, socialLineOf, socialWindowOpen, windowClosedNote } from "@/lib/social/lines";
@@ -441,17 +449,20 @@ export async function removeFromPipeline(
     .eq("id", contactId);
   if (markErr) return { ok: false, error: markErr.message };
 
-  const { data: tag } = await admin
+  const tagNames = pipeline === "minor-surgery"
+    ? [board.tag, ...MINOR_SURGERY_SUBTAG_NAMES]
+    : [board.tag];
+  const { data: tags } = await admin
     .from("tags")
     .select("id")
-    .eq("name", board.tag)
-    .maybeSingle();
-  if (!tag || !conversationIds.length) return { ok: true };
+    .in("name", tagNames);
+  const tagIds = (tags ?? []).map((t) => t.id);
+  if (!tagIds.length || !conversationIds.length) return { ok: true };
 
   const { error } = await admin
     .from("conversation_tags")
     .delete()
-    .eq("tag_id", tag.id)
+    .in("tag_id", tagIds)
     .in("conversation_id", conversationIds);
   if (error) return { ok: false, error: error.message };
   return { ok: true };
@@ -530,6 +541,80 @@ export async function setStaffChat(
   return { ok: true };
 }
 
+async function applyMinorSurgeryCategory(
+  admin: ReturnType<typeof createAdminClient>,
+  conversationId: string,
+  category: MinorSurgeryCategory,
+): Promise<ActionState> {
+  const meta = MINOR_SURGERY_BY_KEY[category];
+  // Clear any older minor-surgery:* subtype so each thread carries one specific category.
+  const otherNames = MINOR_SURGERY_SUBTAG_NAMES.filter((n) => n !== meta.tag);
+  if (otherNames.length) {
+    const { data: oldTags } = await admin.from("tags").select("id").in("name", otherNames);
+    const oldIds = (oldTags ?? []).map((t) => t.id);
+    if (oldIds.length) {
+      await admin
+        .from("conversation_tags")
+        .delete()
+        .eq("conversation_id", conversationId)
+        .in("tag_id", oldIds);
+    }
+  }
+  for (const [name, color] of [
+    [MINOR_SURGERY_TAG, "#0d9488"],
+    [meta.tag, meta.color],
+  ] as const) {
+    const { data: tag, error: tagErr } = await admin
+      .from("tags")
+      .upsert({ name, color }, { onConflict: "name" })
+      .select("id")
+      .single();
+    if (tagErr || !tag) return { ok: false, error: tagErr?.message ?? "Tag failed." };
+    const { error: linkErr } = await admin
+      .from("conversation_tags")
+      .upsert({ conversation_id: conversationId, tag_id: tag.id });
+    if (linkErr) return { ok: false, error: linkErr.message };
+  }
+  return { ok: true };
+}
+
+/** Switch (or add) the specific minor-surgery category on a conversation. */
+export async function setMinorSurgeryCategory(
+  conversationId: string,
+  category: MinorSurgeryCategory,
+): Promise<ActionState> {
+  if (!isMinorSurgeryCategory(category)) return { ok: false, error: "Unknown minor surgery category." };
+  const supabase = await createClient();
+  const userId = await getSignedInUserId(supabase);
+  if (!userId) return { ok: false, error: "Not signed in." };
+  return applyMinorSurgeryCategory(createAdminClient(), conversationId, category);
+}
+
+/** Remove the minor-surgery board tag and all minor-surgery:* subtype tags from a conversation. */
+export async function removeMinorSurgeryTags(
+  conversationId: string,
+): Promise<ActionState> {
+  const supabase = await createClient();
+  const userId = await getSignedInUserId(supabase);
+  if (!userId) return { ok: false, error: "Not signed in." };
+
+  const admin = createAdminClient();
+  const { data: tags } = await admin
+    .from("tags")
+    .select("id")
+    .in("name", [MINOR_SURGERY_TAG, ...MINOR_SURGERY_SUBTAG_NAMES]);
+  const tagIds = (tags ?? []).map((t) => t.id);
+  if (!tagIds.length) return { ok: true };
+
+  const { error } = await admin
+    .from("conversation_tags")
+    .delete()
+    .eq("conversation_id", conversationId)
+    .in("tag_id", tagIds);
+  if (error) return { ok: false, error: error.message };
+  return { ok: true };
+}
+
 /**
  * Add a tag (by name) to a conversation, creating the tag if needed.
  * Tag creation is admin-only under RLS, so we use the service-role client here
@@ -547,6 +632,10 @@ export async function addTag(
   if (!userId) return { ok: false, error: "Not signed in." };
 
   const admin = createAdminClient();
+  const msCategory = minorSurgeryCategoryFromLabel(name);
+  if (msCategory) {
+    return applyMinorSurgeryCategory(admin, conversationId, msCategory);
+  }
   const palette = ["#0ea5e9", "#8b5cf6", "#f59e0b", "#10b981", "#ef4444", "#ec4899"];
   const color = palette[Math.floor(Math.random() * palette.length)];
 
@@ -627,8 +716,9 @@ export async function addTcaEntry(
   });
 
   const admin = createAdminClient();
+  const msCategory = classifyMinorSurgery(`${entry.procedure} ${entry.notes ?? ""}`);
+  await applyMinorSurgeryCategory(admin, conversationId, msCategory);
   for (const [name, color] of [
-    ["minor-surgery", "#0d9488"],
     ["booking", "#0ea5e9"],
   ] as const) {
     const { data: tag } = await admin

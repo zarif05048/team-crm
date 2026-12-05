@@ -123,6 +123,11 @@ export async function getConversations(): Promise<ConversationListRow[]> {
 // The boards live in lib/pipelines.ts (no server imports, so the client board
 // can use them); re-exported here for server callers.
 import { PIPELINES, type PipelineKey } from "@/lib/pipelines";
+import {
+  classifyMinorSurgeryTexts,
+  findMinorSurgerySubtag,
+  MINOR_SURGERY_BY_KEY,
+} from "@/lib/minor-surgery";
 export { WEIGHT_LOSS_TAG, MINOR_SURGERY_TAG, PIPELINES, isPipelineKey, type PipelineKey } from "@/lib/pipelines";
 
 /** Weight-loss board — kept for older callers. */
@@ -199,6 +204,48 @@ export async function getPipeline(
     ...c,
     patient_last_inbound_at: latestReply.get(c.contact.id) ?? null,
   }));
+
+  // For existing minor-surgery cards that do not yet carry a persisted
+  // minor-surgery:* subtype tag (e.g. before the SQL backfill migration runs),
+  // classify them in one small batch from their inbound messages + notes so
+  // every card immediately displays Sunat / Chalazion / Lump and Bumps / Others.
+  if (key === "minor-surgery") {
+    const missing = enriched.filter((c) => !findMinorSurgerySubtag(c.tags));
+    if (missing.length > 0) {
+      const missingIds = missing.map((c) => c.id);
+      const [{ data: msgs }, { data: notes }] = await Promise.all([
+        supabase
+          .from("messages")
+          .select("conversation_id, body")
+          .in("conversation_id", missingIds)
+          .eq("direction", "inbound")
+          .order("created_at", { ascending: false })
+          .limit(Math.min(missingIds.length * 15, 600)),
+        supabase
+          .from("notes")
+          .select("conversation_id, body")
+          .in("conversation_id", missingIds)
+          .order("created_at", { ascending: false })
+          .limit(Math.min(missingIds.length * 5, 200)),
+      ]);
+      const textsByConv = new Map<string, string[]>();
+      for (const n of notes ?? []) {
+        const list = textsByConv.get(n.conversation_id) ?? [];
+        list.push(n.body);
+        textsByConv.set(n.conversation_id, list);
+      }
+      for (const m of msgs ?? []) {
+        const list = textsByConv.get(m.conversation_id) ?? [];
+        if (m.body) list.push(m.body);
+        textsByConv.set(m.conversation_id, list);
+      }
+      for (const row of missing) {
+        const texts = [...(textsByConv.get(row.id) ?? []), row.last_message?.body];
+        const meta = MINOR_SURGERY_BY_KEY[classifyMinorSurgeryTexts(texts)];
+        row.tags = [...row.tags, { id: `virtual:${meta.tag}`, name: meta.tag, color: meta.color }];
+      }
+    }
+  }
 
   // Single-pass Not Respond sweep using the rows already fetched above —
   // avoids 3 redundant Supabase queries on every Pipeline page load & refresh.

@@ -3,7 +3,25 @@
 // Run: node scripts/test-minor-surgery-pipeline.mjs
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import vm from "node:vm";
+import ts from "typescript";
 import { PGlite } from "@electric-sql/pglite";
+
+const compile = (url) =>
+  ts.transpileModule(readFileSync(url, "utf8"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+const loadMod = (url, req) => {
+  const exports = {};
+  const ctx = vm.createContext({ exports, module: { exports }, require: req });
+  vm.runInContext(compile(url), ctx);
+  return ctx.module.exports;
+};
+const pipelinesMod = loadMod(new URL("../src/lib/pipelines.ts", import.meta.url), () => { throw Error("unexpected"); });
+const minorSurgeryMod = loadMod(new URL("../src/lib/minor-surgery.ts", import.meta.url), (name) => {
+  if (name === "@/lib/pipelines") return pipelinesMod;
+  throw Error("unexpected " + name);
+});
 
 const pg = new PGlite();
 let checks = 0;
@@ -26,6 +44,7 @@ await pg.exec(`
   CREATE TABLE tags (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), name text UNIQUE, color text);
   CREATE TABLE conversation_tags (conversation_id uuid REFERENCES conversations(id), tag_id uuid REFERENCES tags(id), PRIMARY KEY (conversation_id, tag_id));
   CREATE TABLE messages (id uuid DEFAULT gen_random_uuid(), conversation_id uuid REFERENCES conversations(id), direction text, body text, created_at timestamptz);
+  CREATE TABLE notes (id uuid DEFAULT gen_random_uuid(), conversation_id uuid REFERENCES conversations(id), body text, created_at timestamptz DEFAULT now());
   INSERT INTO tags (name, color) VALUES ('weight-loss', '#16a34a'), ('staff', '#64748b');`);
 for (let n = 1; n <= 9; n++) {
   await pg.query(`INSERT INTO contacts (id) VALUES ($1)`, [contact(n)]);
@@ -78,5 +97,69 @@ check("removed: a fresh enquiry puts them back in New", await state(8), { stage:
 check("removed: the marker is cleared", (await pg.query(`SELECT surgery_removed_at FROM contacts WHERE id = $1`, [contact(8)])).rows[0].surgery_removed_at, null);
 check("the weight-loss removal marker is a different column, untouched",
   (await pg.query(`SELECT pipeline_removed_at FROM contacts WHERE id = $1`, [contact(8)])).rows[0].pipeline_removed_at, null);
+
+// 2026-12-05 specific minor-surgery subtype tags: Sunat, Chalazion, Lump and Bumps, Others.
+const subtagMigration = readFileSync(new URL("../supabase/migrations/2026-12-05_minor_surgery_subtags.sql", import.meta.url), "utf8");
+// Simulate an existing sunat booking thread whose latest message is just "Ok"
+await tag(9, "minor-surgery");
+await pg.query(`INSERT INTO notes (conversation_id, body) VALUES ($1, 'Procedure: Sunat kanak-kanak')`, [conv(9)]);
+await say(9, "Ok");
+
+await pg.exec(subtagMigration);
+await pg.exec(subtagMigration); // idempotent
+
+const subtags = async (n) => (await pg.query(
+  `SELECT t.name FROM conversation_tags ct JOIN tags t ON t.id = ct.tag_id
+   WHERE ct.conversation_id = $1 AND t.name LIKE 'minor-surgery:%' ORDER BY t.name`, [conv(n)])).rows.map((r) => r.name);
+
+check("backfill: ketuat thread gets Lump and Bumps", await subtags(1), ["minor-surgery:lump-and-bumps"]);
+check("backfill: lipoma thread gets Lump and Bumps", await subtags(3), ["minor-surgery:lump-and-bumps"]);
+check("backfill: cabut kuku thread gets Others", await subtags(8), ["minor-surgery:others"]);
+check("backfill: sunat booking thread (even with last message Ok) gets Sunat", await subtags(9), ["minor-surgery:sunat"]);
+
+// New inbound chalazion enquiry gets Chalazion automatically; upgrading Others -> Chalazion works.
+await pg.query(`INSERT INTO contacts (id) VALUES ($1)`, [contact(10)]);
+await pg.query(`INSERT INTO conversations VALUES ($1,$2,'qualified')`, [conv(10), contact(10)]);
+await say(10, "Berapa kos pembedahan kecil?");
+check("new generic enquiry gets Others", await subtags(10), ["minor-surgery:others"]);
+await say(10, "Mata ada ketumbit chalazion");
+check("later specific message upgrades Others -> Chalazion", await subtags(10), ["minor-surgery:chalazion"]);
+
+// Verify SQL classifier and TypeScript classifier agree on all 4 categories.
+for (const [text, expectedKey, expectedTag] of [
+  ["Permintaan sunat anak di Paka", "sunat", "minor-surgery:sunat"],
+  ["Nak buat khatan smart klamp", "sunat", "minor-surgery:sunat"],
+  ["Chalazion removal mata kanan", "chalazion", "minor-surgery:chalazion"],
+  ["Ada ketumbit / benjol di kelopak mata", "chalazion", "minor-surgery:chalazion"],
+  ["Lipoma kat belakang", "lump-and-bumps", "minor-surgery:lump-and-bumps"],
+  ["Ada cyst / ketulan kecil di tangan", "lump-and-bumps", "minor-surgery:lump-and-bumps"],
+  ["Nak buang tahi lalat / skin tag", "lump-and-bumps", "minor-surgery:lump-and-bumps"],
+  ["Ingrown toenail / cabut kuku", "others", "minor-surgery:others"],
+  ["Bisul bernanah nak toreh", "others", "minor-surgery:others"],
+  ["Minor surgery price?", "others", "minor-surgery:others"],
+]) {
+  check(`TS classify: ${text}`, minorSurgeryMod.classifyMinorSurgery(text), expectedKey);
+  check(`SQL classify: ${text}`, (await pg.query(`SELECT classify_minor_surgery($1) AS t`, [text])).rows[0].t, expectedTag);
+}
+
+// Verify UI bubble formatting replaces generic `minor-surgery` with one crisp label.
+const formatted = minorSurgeryMod.formatConversationTags(
+  [
+    { id: "1", name: "booking", color: "#0ea5e9" },
+    { id: "2", name: "minor-surgery", color: "#0d9488" },
+    { id: "3", name: "minor-surgery:chalazion", color: "#7c3aed" },
+  ],
+  "Ok",
+);
+check("UI bubble collapses minor-surgery + subtag into single Chalazion bubble",
+  JSON.parse(JSON.stringify(formatted.map((t) => ({ name: t.name, cat: t.minorSurgeryCategory ?? null })))),
+  [{ name: "booking", cat: null }, { name: "Chalazion", cat: "chalazion" }]);
+
+const formattedFallback = minorSurgeryMod.formatConversationTags(
+  [{ id: "2", name: "minor-surgery", color: "#0d9488" }],
+  "Permintaan sunat untuk anak",
+);
+check("UI bubble falls back to Sunat from message preview before backfill",
+  JSON.parse(JSON.stringify(formattedFallback.map((t) => t.name))), ["Sunat"]);
 
 console.log(`\nAll ${checks} minor-surgery pipeline checks passed.`);

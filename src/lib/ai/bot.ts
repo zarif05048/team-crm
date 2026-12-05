@@ -27,6 +27,7 @@ import { createMessage, aiConfigured } from "./model";
 import { webChatNote, webClinicOf } from "@/lib/webchat";
 import { REVIEW_AUTO_REPLY_MIN_STARS, reviewStars, socialChatNote, socialLineOf, stripIntro, withWhatsappLink } from "@/lib/social/lines";
 import { buildConversationContext } from "./conversation-context";
+import { classifyMinorSurgery, MINOR_SURGERY_BY_KEY } from "@/lib/minor-surgery";
 
 type Admin = ReturnType<typeof createAdminClient>;
 type DatedMessage = Anthropic.MessageParam & { sentAt?: string | number };
@@ -853,7 +854,11 @@ async function executeTool(
         body,
         mentions: [],
       });
+      const msCat = MINOR_SURGERY_BY_KEY[
+        classifyMinorSurgery(`${input.procedure ?? ""} ${input.extra_notes ?? ""}`)
+      ];
       await addTag(supabase, conversationId, "minor-surgery", "#0d9488");
+      await addTag(supabase, conversationId, msCat.tag, msCat.color);
       await addTag(supabase, conversationId, "booking", "#0ea5e9");
       await recordBookingStage(supabase, conversationId);
       return "Recorded in the minor surgical list. Tell the patient staff will confirm the doctor and the exact slot with them here.";

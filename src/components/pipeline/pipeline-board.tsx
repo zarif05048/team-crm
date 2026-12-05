@@ -25,6 +25,7 @@ import type { PipelineConversationRow } from "@/lib/data/conversations";
 // from the plain-data module: this is a client component and must not pull in
 // lib/data/conversations' server imports
 import { PIPELINES, type PipelineKey } from "@/lib/pipelines";
+import { formatConversationTags } from "@/lib/minor-surgery";
 
 const STAGE_ACCENT: Record<LeadStage, string> = {
   new: "border-t-sky-400",
@@ -224,6 +225,7 @@ function PipelineCard({
 }) {
   const c = p.latest;
   const name = contactName(c.contact);
+  const displayTags = formatConversationTags(p.tags, c.last_message?.body);
   const warning = pipelineWarning({
     stage: p.stage,
     bookingDate: c.contact.pipeline_booking_date,
@@ -263,9 +265,9 @@ function PipelineCard({
             <LineBadge key={line} displayName={line} />
           ))}
         </div>
-        {p.tags.length > 0 && (
+        {displayTags.length > 0 && (
           <div className="mt-2 flex flex-wrap gap-1">
-            {p.tags.map((t) => (
+            {displayTags.map((t) => (
               <span
                 key={t.id}
                 className="rounded px-1.5 py-0.5 text-[10px] font-medium text-white"

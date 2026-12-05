@@ -147,7 +147,14 @@ export default async function ThreadPage({
           }
         />
 
-        <TagBar conversationId={conversation.id} tags={conversation.tags} />
+        <TagBar
+          conversationId={conversation.id}
+          tags={conversation.tags}
+          fallbackText={[
+            ...notes.map((n) => n.body),
+            ...messages.filter((m) => m.direction === "inbound").map((m) => m.body ?? ""),
+          ].join("\n")}
+        />
 
         <Timeline
           conversationId={conversation.id}
