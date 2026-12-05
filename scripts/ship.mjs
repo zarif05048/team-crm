@@ -17,6 +17,7 @@
 // site; the rollback only brings master back in line with it.
 import { execFileSync, spawn } from "node:child_process";
 import { appendFileSync, existsSync, openSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -31,7 +32,7 @@ const WATCH_MINUTES = 15;
 const STATUS = join(ROOT, ".ship-status.json");
 
 function die(msg) { console.error("REFUSED: " + msg); process.exit(1); }
-const git = (...args) => execFileSync("git", args, { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+const git = (...args) => execFileSync("git", args, { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], windowsHide: true }).trim();
 const gitOk = (...args) => { try { git(...args); return true; } catch { return false; } };
 const who = () => { try { return git("config", "user.name"); } catch { return "unknown"; } };
 const log = (msg) => { const line = `${new Date().toISOString()} ${msg}`; console.log(line); try { appendFileSync(join(ROOT, "ship.log"), line + "\n"); } catch {} };
@@ -57,10 +58,15 @@ async function pagesOk() {
 }
 
 function startWatcher() {
-  const tr = `"${process.execPath}" "${join(ROOT, "scripts", "ship.mjs")}" --watch`;
+  const cmd = `"${process.execPath}" "${join(ROOT, "scripts", "ship.mjs")}" --watch`;
   try {
-    execFileSync("schtasks", ["/Create", "/F", "/TN", "HijraaCrmShipWatch", "/SC", "ONCE", "/ST", "00:00", "/TR", tr], { stdio: "ignore" });
-    execFileSync("schtasks", ["/Run", "/TN", "HijraaCrmShipWatch"], { stdio: "ignore" });
+    // Launch via wscript.exe (GUI subsystem) + hidden Run(..., 0) so Task
+    // Scheduler never pops up a black node.exe console window on the desktop.
+    const vbs = join(tmpdir(), "HijraaCrmShipWatch.vbs");
+    writeFileSync(vbs, `CreateObject("WScript.Shell").Run "${cmd.replace(/"/g, '""')}", 0, True\r\n`);
+    const tr = `wscript.exe //B //NoLogo "${vbs}"`;
+    execFileSync("schtasks", ["/Create", "/F", "/TN", "HijraaCrmShipWatch", "/SC", "ONCE", "/ST", "00:00", "/TR", tr], { stdio: "ignore", windowsHide: true });
+    execFileSync("schtasks", ["/Run", "/TN", "HijraaCrmShipWatch"], { stdio: "ignore", windowsHide: true });
     return;
   } catch { /* no Task Scheduler — detached child instead */ }
   const out = openSync(join(ROOT, "ship.log"), "a");
@@ -68,7 +74,7 @@ function startWatcher() {
 }
 
 function run(label, file, args) {
-  try { execFileSync(process.execPath, [file, ...args], { cwd: ROOT, stdio: "pipe", timeout: 180_000 }); return null; }
+  try { execFileSync(process.execPath, [file, ...args], { cwd: ROOT, stdio: "pipe", timeout: 180_000, windowsHide: true }); return null; }
   catch (e) { return `${label}:\n${String(e.stdout || "") + String(e.stderr || "")}`.split("\n").filter((l) => !/^\s+at /.test(l)).slice(-15).join("\n"); }
 }
 
@@ -126,7 +132,7 @@ async function watch() {
   // Files of the last good commit, on top of what GitHub has now.
   git("fetch", "-q", "origin");
   const msg = `Roll back ${s.commit.slice(0, 7)}: ${why}`;
-  const sha = execFileSync("git", ["commit-tree", `${s.prev}^{tree}`, "-p", git("rev-parse", "origin/master"), "-m", msg], { cwd: ROOT, encoding: "utf8" }).trim();
+  const sha = execFileSync("git", ["commit-tree", `${s.prev}^{tree}`, "-p", git("rev-parse", "origin/master"), "-m", msg], { cwd: ROOT, encoding: "utf8", windowsHide: true }).trim();
   git("push", "-q", "origin", `${sha}:master`);
   writeStatus({ state: "watching", rollbackOf: s.commit, why, commit: sha, prev: s.prev, subject: msg, by: "ship.mjs rollback", at: new Date().toISOString() });
   log(`ROLLED BACK ${s.commit.slice(0, 7)}: ${why} — pushed ${sha.slice(0, 7)}`);
