@@ -63,7 +63,7 @@ export function TagBar({
   };
 
   return (
-    <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 bg-surface px-4 py-1.5">
+    <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-slate-200 bg-surface px-2.5 py-1.5 sm:px-4">
       <TagIcon className="h-3.5 w-3.5 shrink-0 text-slate-400" />
       {displayTags.map((t) => {
         const fg = tagTextColor(t.color);
@@ -134,7 +134,7 @@ export function TagBar({
             }
           }}
           placeholder="tag name…"
-          className="h-6 w-24 rounded border border-slate-300 px-1.5 text-[11px] focus:border-brand-500 focus:outline-none"
+          className="h-7 w-28 rounded border border-slate-300 px-2 text-base focus:border-brand-500 focus:outline-none sm:h-6 sm:w-24 sm:px-1.5 sm:text-[11px]"
         />
       ) : (
         <button

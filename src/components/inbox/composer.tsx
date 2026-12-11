@@ -136,9 +136,9 @@ export function Composer({
   const isNote = mode === "note";
 
   return (
-    <footer className="border-t border-slate-200 bg-surface p-3">
-      {/* Mode tabs */}
-      <div className="mb-2 flex gap-1">
+    <footer className="shrink-0 border-t border-slate-200 bg-surface px-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 sm:p-3">
+      {/* Compact top bar: mode tabs + quick replies + line picker on one wrapping row */}
+      <div className="mb-2 flex flex-wrap items-center gap-1.5">
         <TabButton
           active={mode === "reply"}
           onClick={() => setMode("reply")}
@@ -150,10 +150,66 @@ export function Composer({
           active={mode === "note"}
           onClick={() => setMode("note")}
           icon={<StickyNote className="h-3.5 w-3.5" />}
-          label="Internal note"
+          label="Note"
           tone="amber"
         />
+        {!isNote && windowOpen && cannedReplies.length > 0 && (
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setShowCanned((s) => !s)}
+              className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 px-2 text-xs font-medium text-slate-600 hover:bg-slate-100"
+            >
+              <Zap className="h-3.5 w-3.5" /> Quick
+            </button>
+            {showCanned && (
+              <ul className="absolute bottom-full left-0 z-20 mb-1 max-h-64 w-72 max-w-[calc(100vw-1.5rem)] overflow-y-auto rounded-lg border border-slate-200 bg-surface shadow-lg">
+                {cannedReplies.map((r) => (
+                  <li key={r.id}>
+                    <button
+                      type="button"
+                      onClick={() => insertCanned(r.body)}
+                      className="block w-full border-b border-slate-50 px-3 py-2 text-left hover:bg-slate-50"
+                    >
+                      <span className="text-sm font-medium text-slate-700">
+                        {r.title}
+                      </span>
+                      <span className="block truncate text-xs text-slate-400">
+                        {r.body}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+        {!isNote && windowOpen && showLinePicker && (
+          <div className="ml-auto flex items-center gap-1.5">
+            <span className="hidden text-[11px] font-medium text-slate-400 sm:inline">
+              Send from
+            </span>
+            <select
+              aria-label="Send from line"
+              value={fromLine}
+              onChange={(e) => setFromLine(e.target.value)}
+              className="h-8 max-w-[165px] rounded-lg border border-slate-300 bg-surface px-2 text-base font-medium text-slate-700 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/30 sm:max-w-none sm:text-xs"
+            >
+              {sendableLines.map((l) => (
+                <option key={l.id} value={l.id}>
+                  {l.display_name}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
       </div>
+      {!isNote && windowOpen && showLinePicker && fromLine !== currentNumberId && (
+        <div className="mb-1.5 flex items-center gap-1 text-[11px] text-amber-600">
+          <LineBadge displayName={sendableLines.find((l) => l.id === fromLine)?.display_name} />
+          opens a new chat on that line
+        </div>
+      )}
 
       {error && (
         <p className="mb-2 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-600">
@@ -230,64 +286,7 @@ export function Composer({
             </ul>
           )}
 
-          {/* Quick replies (reply mode) */}
-          {!isNote && cannedReplies.length > 0 && (
-            <div className="relative mb-2">
-              <button
-                type="button"
-                onClick={() => setShowCanned((s) => !s)}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-xs font-medium text-slate-500 hover:bg-slate-100"
-              >
-                <Zap className="h-3.5 w-3.5" /> Quick replies
-              </button>
-              {showCanned && (
-                <ul className="absolute bottom-full z-10 mb-1 max-h-64 w-72 overflow-y-auto rounded-lg border border-slate-200 bg-surface shadow-lg">
-                  {cannedReplies.map((r) => (
-                    <li key={r.id}>
-                      <button
-                        type="button"
-                        onClick={() => insertCanned(r.body)}
-                        className="block w-full border-b border-slate-50 px-3 py-2 text-left hover:bg-slate-50"
-                      >
-                        <span className="text-sm font-medium text-slate-700">
-                          {r.title}
-                        </span>
-                        <span className="block truncate text-xs text-slate-400">
-                          {r.body}
-                        </span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          )}
 
-          {/* Send from — pick which clinic line delivers this reply */}
-          {!isNote && showLinePicker && (
-            <div className="mb-2 flex items-center gap-2">
-              <span className="text-[11px] font-medium text-slate-400">
-                Send from
-              </span>
-              <select
-                value={fromLine}
-                onChange={(e) => setFromLine(e.target.value)}
-                className="rounded-lg border border-slate-300 bg-surface px-2 py-1 text-xs font-medium text-slate-700 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/30"
-              >
-                {sendableLines.map((l) => (
-                  <option key={l.id} value={l.id}>
-                    {l.display_name}
-                  </option>
-                ))}
-              </select>
-              {fromLine !== currentNumberId && (
-                <span className="flex items-center gap-1 text-[11px] text-amber-600">
-                  <LineBadge displayName={sendableLines.find((l) => l.id === fromLine)?.display_name} />
-                  opens a new chat on that line
-                </span>
-              )}
-            </div>
-          )}
 
           <div className="flex items-end gap-2">
             <textarea
@@ -297,11 +296,11 @@ export function Composer({
               rows={1}
               placeholder={
                 isNote
-                  ? "Write an internal note… type @ to mention a teammate"
-                  : "Type a reply… (Enter to send, Shift+Enter for new line)"
+                  ? "Write an internal note… (@ to mention)"
+                  : "Type a reply…"
               }
               className={cn(
-                "max-h-32 min-h-[40px] flex-1 resize-none rounded-xl border px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2",
+                "max-h-32 min-h-[42px] flex-1 resize-none rounded-xl border px-3 py-2 text-base text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 sm:min-h-[40px] sm:text-sm",
                 isNote
                   ? "border-amber-300 bg-amber-50/40 focus:border-amber-500 focus:ring-amber-500/30"
                   : "border-slate-300 focus:border-brand-500 focus:ring-brand-500/30",

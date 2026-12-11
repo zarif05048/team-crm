@@ -137,7 +137,7 @@ export function InboxShell({
               type="text"
               placeholder="Search name or phone number…"
               aria-label="Search conversations"
-              className="h-9 w-full rounded-lg border border-slate-300 bg-surface pl-8 pr-8 text-sm text-slate-800 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/30"
+              className="h-9 w-full rounded-lg border border-slate-300 bg-surface pl-8 pr-8 text-base text-slate-800 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/30 sm:text-sm"
             />
             {query && (
               <button
@@ -161,7 +161,7 @@ export function InboxShell({
               value={activeLine}
               onChange={(e) => setLine(e.target.value)}
               aria-label="Filter by channel"
-              className="w-full rounded-md border border-slate-300 bg-surface px-2.5 py-1.5 text-sm font-medium text-slate-700 shadow-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
+              className="w-full rounded-md border border-slate-300 bg-surface px-2.5 py-1.5 text-base font-medium text-slate-700 shadow-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500 sm:text-sm"
             >
               <option value="all">All messages ({conversations.length})</option>
               {GROUPS.map((g, i) => (
@@ -182,7 +182,7 @@ export function InboxShell({
           </div>
         )}
 
-        <div className="flex-1 overflow-y-auto">
+        <div className="flex-1 overflow-y-auto pb-[env(safe-area-inset-bottom)]">
           <ConversationList conversations={filtered} query={searchQuery} />
 
           {/* Chats older than the newest 200 the inbox holds, found on the

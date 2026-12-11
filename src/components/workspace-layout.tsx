@@ -14,7 +14,7 @@ export function WorkspaceLayout({ profile, children }: { profile: Profile; child
   return (
     <ResizableSplit id="navigation" label="Resize main tabs" defaultWidth={240}
       minWidth={192} maxWidth={400} minRemaining={inInbox ? 280 + RESIZE_HANDLE_WIDTH + 360 : 360}
-      className="h-screen overflow-hidden"
+      className="crm-shell h-dvh overflow-hidden overscroll-none"
       leftClassName={threadOpen ? "hidden w-16 lg:flex" : "flex w-16"}
       left={<Sidebar profile={profile} />}>
       <main className="crm-main flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">{children}</main>

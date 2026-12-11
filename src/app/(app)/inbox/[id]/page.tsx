@@ -91,25 +91,25 @@ export default async function ThreadPage({
           unreadCount={conversation.unread_count}
         />
         {/* Thread header */}
-        <header className="flex h-14 items-center gap-2 border-b border-slate-200 bg-surface px-3 sm:gap-3 sm:px-4">
+        <header className="flex min-h-14 shrink-0 items-center gap-1.5 border-b border-slate-200 bg-surface px-2.5 py-1.5 sm:h-14 sm:gap-3 sm:px-4 sm:py-0">
           <Link
             href="/inbox"
-            className="-ml-1 flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 lg:hidden"
+            className="-ml-1 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-600 hover:bg-slate-100 active:bg-slate-200/70 lg:hidden"
             aria-label="Back to inbox"
           >
             <ChevronLeft className="h-5 w-5" />
           </Link>
-          <Avatar name={name} className="h-9 w-9" />
+          <Avatar name={name} className="h-8 w-8 sm:h-9 sm:w-9" />
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 sm:gap-2">
               <p className="truncate text-sm font-semibold text-slate-900">{name}</p>
               <LineBadge displayName={conversation.whatsapp_number.display_name} />
             </div>
             <p className="truncate text-xs text-slate-400">
               {webChat && !conversation.contact.phone_number ? "No phone provided — reply in web chat"
                 : social && !conversation.contact.phone_number ? `${SOCIAL[social.provider].app} — no phone given`
-                  : contactPhone(conversation.contact)} · via{" "}
-              {conversation.whatsapp_number.display_name}
+                  : contactPhone(conversation.contact)}
+              <span className="hidden sm:inline"> · via {conversation.whatsapp_number.display_name}</span>
             </p>
           </div>
           <ThreadSearchToggle />
@@ -117,8 +117,10 @@ export default async function ThreadPage({
           <span
             className={
               windowOpen
-                ? "rounded-full bg-brand-50 px-2 py-1 text-xs font-medium text-primary"
-                : "rounded-full bg-amber-50 px-2 py-1 text-xs font-medium text-amber-700"
+                ? bridged
+                  ? "hidden shrink-0 whitespace-nowrap rounded-full bg-brand-50 px-2 py-1 text-xs font-medium text-primary sm:inline-flex"
+                  : "shrink-0 whitespace-nowrap rounded-full bg-brand-50 px-2 py-1 text-xs font-medium text-primary"
+                : "shrink-0 whitespace-nowrap rounded-full bg-amber-50 px-2 py-1 text-xs font-medium text-amber-700"
             }
           >
             {bridged ? "Always open" : comments ? "Post comment" : review ? "Google review — public reply" : windowOpen ? `${windowHours}h window open` : "Window closed"}

@@ -193,8 +193,8 @@ export function ThreadSearchToggle() {
       aria-pressed={open}
       className={
         open
-          ? "flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-100 text-primary"
-          : "flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100"
+          ? "flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-100 text-primary"
+          : "flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100"
       }
     >
       <Search className="h-4 w-4" />
@@ -241,7 +241,7 @@ export function ThreadSearchBar() {
         placeholder="Search in this conversation…"
         title="Searches the messages and internal notes loaded in this thread (newest 300)"
         aria-label="Search in this conversation"
-        className="h-8 min-w-0 flex-1 rounded-lg border border-slate-300 px-2 text-sm text-slate-800 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/30"
+        className="h-9 min-w-0 flex-1 rounded-lg border border-slate-300 px-2.5 text-base text-slate-800 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/30 sm:h-8 sm:px-2 sm:text-sm"
       />
       <span
         className={

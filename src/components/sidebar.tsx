@@ -31,7 +31,7 @@ export function Sidebar({ profile }: { profile: Profile }) {
   return (
     <aside
       className={cn(
-        "crm-sidebar h-full w-full flex-col items-center py-4 text-white lg:flex lg:items-stretch lg:px-3",
+        "crm-sidebar h-full w-full flex-col items-center pb-[max(1rem,env(safe-area-inset-bottom))] pt-4 text-white lg:flex lg:items-stretch lg:px-3",
         onThread ? "hidden lg:flex" : "flex",
       )}
     >

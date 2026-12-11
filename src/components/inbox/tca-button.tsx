@@ -59,7 +59,7 @@ export function TcaButton({
         type="button"
         onClick={() => setOpen(true)}
         title="Add this patient to the TCA minor surgical list (Google Sheet)"
-        className="flex h-8 items-center gap-1.5 rounded-lg border border-slate-300 bg-surface px-2.5 text-xs font-medium text-slate-500 hover:bg-slate-100"
+        className="flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-300 bg-surface px-2.5 text-xs font-medium text-slate-500 hover:bg-slate-100"
       >
         <Scissors className="h-4 w-4" />
         TCA list
@@ -69,7 +69,7 @@ export function TcaButton({
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 backdrop-blur-sm p-0 sm:items-center sm:p-4">
           <form
             onSubmit={onSubmit}
-            className="max-h-full w-full max-w-md overflow-y-auto rounded-t-2xl bg-surface p-4 shadow-xl sm:rounded-2xl"
+            className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-t-2xl bg-surface px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-4 shadow-xl sm:rounded-2xl sm:p-4"
           >
             <div className="mb-3 flex items-center gap-2">
               <Scissors className="h-4 w-4 text-teal-600" />
@@ -159,7 +159,7 @@ export function TcaButton({
 }
 
 const inputClass =
-  "h-9 w-full rounded-lg border border-slate-300 px-2 text-sm text-slate-800 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/30";
+  "h-10 w-full rounded-lg border border-slate-300 px-2.5 text-base text-slate-800 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/30 sm:h-9 sm:px-2 sm:text-sm";
 
 function Field({
   label,
