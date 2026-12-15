@@ -25,8 +25,9 @@ type Admin = ReturnType<typeof createAdminClient>;
 export const WEB_PREFIX = "web:";
 
 export const WEB_CLINICS = {
-  dungun: { phoneNumberId: "web:dungun", displayName: "Google Chat · Dungun", clinic: "Klinik Hijraa 24 Jam Dungun", branch: "Dungun" },
-  paka: { phoneNumberId: "web:paka", displayName: "Google Chat · Paka", clinic: "Klinik Hijraa 24 Jam Paka", branch: "Paka" },
+  // site: where the chat page's back arrow leads when there is no page to go back to
+  dungun: { phoneNumberId: "web:dungun", displayName: "Google Chat · Dungun", clinic: "Klinik Hijraa 24 Jam Dungun", branch: "Dungun", site: "https://hijraadungun.github.io/" },
+  paka: { phoneNumberId: "web:paka", displayName: "Google Chat · Paka", clinic: "Klinik Hijraa 24 Jam Paka", branch: "Paka", site: "https://hijraapaka.github.io/" },
 } as const;
 export type WebClinic = keyof typeof WEB_CLINICS;
 

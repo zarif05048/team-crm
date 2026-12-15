@@ -33,5 +33,5 @@ export const viewport: Viewport = {
 export default async function ChatPage({ params }: Props) {
   const { clinic } = await params;
   if (!isWebClinic(clinic)) notFound();
-  return <WebChat clinic={clinic} name={WEB_CLINICS[clinic].clinic} />;
+  return <WebChat clinic={clinic} name={WEB_CLINICS[clinic].clinic} site={WEB_CLINICS[clinic].site} />;
 }

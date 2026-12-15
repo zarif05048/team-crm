@@ -110,7 +110,7 @@ function Ticks({ state, read }: { state?: Msg["state"]; read: boolean }) {
   );
 }
 
-export function WebChat({ clinic, name }: { clinic: string; name: string }) {
+export function WebChat({ clinic, name, site }: { clinic: string; name: string; site: string }) {
   // Browser-only: the session lives in localStorage, and time stamps must be
   // this phone's, not the server's render (both read null on the server).
   const ready = useSyncExternalStore(noSubscribe, () => true, () => false);
@@ -293,7 +293,20 @@ export function WebChat({ clinic, name }: { clinic: string; name: string }) {
   return (
     <div className="fixed inset-0 flex flex-col bg-[#efeae2] text-[#111b21]" style={{ colorScheme: "light" }}>
       {/* header — the clinic as the contact, as in WhatsApp */}
-      <header className="flex shrink-0 items-center gap-3 bg-[#008069] px-3 pb-2.5 pt-[max(0.625rem,env(safe-area-inset-top))] text-white shadow-sm">
+      <header className="flex shrink-0 items-center gap-2 bg-[#008069] pb-2.5 pl-1 pr-3 pt-[max(0.625rem,env(safe-area-inset-top))] text-white shadow-sm">
+        {/* back arrow, as in WhatsApp (owner, 15 Dec 2026: no way back after chatting).
+            Steps back to the page that opened the chat (clinic website, Google,
+            Facebook…); opened directly, it goes to the clinic's website. */}
+        <a
+          href={site}
+          aria-label="Kembali"
+          onClick={(e) => {
+            if (document.referrer && window.history.length > 1) { e.preventDefault(); window.history.back(); }
+          }}
+          className="flex h-10 w-9 shrink-0 items-center justify-center rounded-full active:bg-white/15"
+        >
+          <svg viewBox="0 0 24 24" className="h-6 w-6" aria-hidden="true"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z" fill="currentColor" /></svg>
+        </a>
         <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-white">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/logo.png" alt="" className="h-8 w-8 object-contain" />
