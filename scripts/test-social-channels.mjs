@@ -471,4 +471,103 @@ await check("Hana's note for a review: public, private about health, WhatsApp on
   assert.equal(L.REVIEW_AUTO_REPLY_MIN_STARS, 4);
 });
 
+/* ------------------------------ Instagram ------------------------------ */
+
+const IG_ACC = { provider: "instagram", external_id: "178414000001", clinic: "dungun", name: "@klinikhijraadungun" };
+const igFeed = (value) => ({ object: "instagram", entry: [{ id: "178414000001", time: 1794400000, changes: [{ field: "comments", value }] }] });
+const igDm = (messaging) => ({ object: "instagram", entry: [{ id: "178414000001", time: 1794400000, messaging }] });
+
+await check("Instagram lines: DM (24h, 1000 chars) and post/reel comments (7d private + public)", () => {
+  const dm = L.lineId("instagram", "paka", "178414000002");
+  assert.equal(dm, "ig:paka:178414000002");
+  eq(L.socialLineOf(dm), { provider: "instagram", account: "instagram", clinic: "paka", externalId: "178414000002", branch: "Paka", clinicName: "Klinik Hijraa 24 Jam Paka" });
+  const cm = L.lineId("igcomments", "dungun", "178414000001");
+  assert.equal(cm, "igc:dungun:178414000001");
+  eq([L.socialLineOf(cm).provider, L.socialLineOf(cm).account, L.socialLineOf(cm).externalId], ["igcomments", "instagram", "178414000001"]);
+  assert.equal(L.providerOf("igc:123"), "igcomments");
+  assert.equal(L.providerOf("ig:123"), "instagram");
+  assert.equal(L.lineName("instagram", "paka"), "Instagram · Paka");
+  assert.equal(L.lineName("igcomments", "dungun"), "Instagram Comments · Dungun");
+  assert.equal(L.SOCIAL.instagram.maxText, 1000);
+  assert.equal(L.SOCIAL.igcomments.maxText, 1000);
+  assert.match(L.windowClosedNote("igcomments"), /Instagram only allows a private message.*7 days/);
+  assert.match(L.socialChatNote(cm), /Instagram account/);
+  assert.match(L.socialChatNote(cm), /ONE PRIVATE Instagram DM/);
+  assert.match(L.socialChatNote(cm), /WhatsApp 013-923 7548, link https:\/\/wa\.me\/60139237548/);
+  assert.match(L.socialChatNote(dm), /Instagram DM inbox/);
+  assert.match(L.socialChatNote(dm), /WhatsApp 018-592 5343, link https:\/\/wa\.me\/60185925343/);
+  assert.match(L.socialChatNote(cm), /Do NOT introduce yourself/);
+});
+
+await check("Instagram webhook: parses comments and DMs, skips own replies and deleted messages", () => {
+  const [c] = E.parseInstagramWebhook(igFeed({
+    id: "179100001", text: "Berapa harga mounjaro?", from: { id: "IGU1", username: "aisyah_my" },
+    media: { id: "179999001", media_product_type: "REELS" },
+  }), APP);
+  eq([c.provider, c.accountId, c.userId, c.userName, c.direction, c.messageId, c.postId, c.body],
+    ["igcomments", "178414000001", "IGU1", "aisyah_my", "in", "179100001", "179999001", "Berapa harga mounjaro?"]);
+  assert.equal(c.at, new Date(1794400000 * 1000).toISOString());
+  // self-reply by the clinic IG account is ignored
+  eq(E.parseInstagramWebhook(igFeed({
+    id: "179100002", text: "Terima kasih!", from: { id: "178414000001", username: "klinikhijraadungun" },
+  }), APP), []);
+  // page webhook is ignored by Instagram parser
+  eq(E.parseInstagramWebhook({ object: "page", entry: [] }, APP), []);
+
+  // Instagram DMs: text, image, reel share, echo (own vs staff), deleted message
+  const dms = E.parseInstagramWebhook(igDm([
+    { sender: { id: "IGU2" }, recipient: { id: "178414000001" }, timestamp: 1794400001000, message: { mid: "igm1", text: "Buka pukul berapa?" } },
+    { sender: { id: "IGU2" }, recipient: { id: "178414000001" }, timestamp: 1794400002000, message: { mid: "igm2", attachments: [{ type: "ig_reel", payload: { url: "https://instagram.com/reel/abc" } }] } },
+    { sender: { id: "IGU2" }, recipient: { id: "178414000001" }, timestamp: 1794400003000, message: { mid: "igm3", is_deleted: true, text: "deleted" } },
+    { sender: { id: "178414000001" }, recipient: { id: "IGU2" }, timestamp: 1794400004000, message: { mid: "igm4", text: "Dari CRM", is_echo: true, app_id: Number(APP) } },
+    { sender: { id: "178414000001" }, recipient: { id: "IGU2" }, timestamp: 1794400005000, message: { mid: "igm5", text: "Dari IG app", is_echo: true } },
+  ]), APP);
+  eq(dms.map((d) => [d.provider, d.direction, d.userId, !!d.own, d.body]), [
+    ["instagram", "in", "IGU2", false, "Buka pukul berapa?"],
+    ["instagram", "in", "IGU2", false, "🎬 Reel https://instagram.com/reel/abc"],
+    ["instagram", "out", "IGU2", true, "Dari CRM"],
+    ["instagram", "out", "IGU2", false, "Dari IG app"],
+  ]);
+});
+
+await check("Instagram comments & DMs ingest: post permalink, bot only for enquiries, staff echo pauses bot", async () => {
+  const admin = fakeAdmin();
+  const [q] = E.parseInstagramWebhook(igFeed({
+    id: "179200001", text: "PM harga sunat", from: { id: "IGU9", username: "farah92" },
+    media: { id: "179999002" },
+  }), APP);
+  q.postUrl = "https://www.instagram.com/reel/XYZ123/";
+  const t1 = await I.ingestSocialEvent(admin, IG_ACC, q);
+  eq(admin.rows.whatsapp_numbers.map((r) => [r.phone_number_id, r.display_name]), [["igc:dungun:178414000001", "Instagram Comments · Dungun"]]);
+  eq(admin.rows.contacts.map((r) => [r.wa_id, r.name]), [["igc:IGU9", "farah92"]]);
+  eq(admin.rows.tags.map((t) => t.name), ["instagram-comment"]);
+  eq(admin.rows.messages.map((m) => [m.wa_message_id, m.body]), [["igc:179200001", "PM harga sunat\n\n🔗 Post: https://www.instagram.com/reel/XYZ123/"]]);
+  eq(t1, { conversationId: admin.rows.conversations[0].id, waMessageId: "igc:179200001" });
+
+  // Non-enquiry comment: stored in inbox, does NOT trigger bot
+  const [n1] = E.parseInstagramWebhook(igFeed({
+    id: "179200002", text: "Terbaik doktor 😍", from: { id: "IGU9", username: "farah92" },
+    media: { id: "179999002" },
+  }), APP);
+  assert.equal(await I.ingestSocialEvent(admin, IG_ACC, n1), null);
+  eq(admin.rows.messages.length, 2);
+
+  // Instagram DM on the same account creates a separate Instagram line
+  const [dmIn] = E.parseInstagramWebhook(igDm([
+    { sender: { id: "IGU10" }, recipient: { id: "178414000001" }, timestamp: 1794400010000, message: { mid: "igm10", text: "Ada slot hari ni?" } },
+  ]), APP);
+  const t2 = await I.ingestSocialEvent(admin, IG_ACC, dmIn, async () => "Nadia");
+  assert.ok(t2, "inbound IG DM triggers bot");
+  eq(admin.rows.whatsapp_numbers.map((r) => r.display_name), ["Instagram Comments · Dungun", "Instagram · Dungun"]);
+  const dmConv = admin.rows.conversations.find((c) => c.id === t2.conversationId);
+  assert.equal(dmConv.bot_enabled, true);
+
+  // Staff replying from the Instagram app pauses the bot on that DM thread
+  const [dmStaff] = E.parseInstagramWebhook(igDm([
+    { sender: { id: "178414000001" }, recipient: { id: "IGU10" }, timestamp: 1794400020000, message: { mid: "igm11", text: "Ada Puan, boleh walk-in.", is_echo: true } },
+  ]), APP);
+  assert.equal(await I.ingestSocialEvent(admin, IG_ACC, dmStaff), null);
+  assert.equal(dmConv.bot_enabled, false);
+});
+
 console.log(`\nsocial channels: ${n} checks passed`);

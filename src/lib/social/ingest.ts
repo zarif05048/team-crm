@@ -104,11 +104,14 @@ export async function ingestSocialEvent(
      its echoes, so for those the thread is searched (isOwnEcho). */
   if (ev.direction === "out" && !ev.own && (await isOwnEcho(admin, conversation, ev))) return null;
 
+  const postLink = ev.postUrl
+    ?? (ev.provider === "fbcomments" && ev.postId ? `https://www.facebook.com/${ev.postId}` : undefined);
+
   const { error } = await admin.from("messages").insert({
     conversation_id: conversation, wa_message_id: waMessageId,
     direction: ev.direction === "in" ? "inbound" : "outbound",
-    // a comment carries a link to its post, so staff can open it in Facebook
-    type: ev.type, body: ev.postId ? `${ev.body}\n\n🔗 Post: https://www.facebook.com/${ev.postId}` : ev.body,
+    // a comment carries a link to its post, so staff can open it in Facebook / Instagram
+    type: ev.type, body: postLink ? `${ev.body}\n\n🔗 Post: ${postLink}` : ev.body,
     media_url: ev.mediaUrl ?? null,
     status: ev.direction === "in" ? "received" : "sent", created_at: ev.at,
   });
@@ -124,7 +127,7 @@ export async function ingestSocialEvent(
     return null;
   }
   // a comment that asks nothing ("mantap", a tagged friend) waits for staff, not the bot (lines.ts)
-  if (ev.provider === "fbcomments" && !isEnquiryComment(ev.body)) return null;
+  if ((ev.provider === "fbcomments" || ev.provider === "igcomments") && !isEnquiryComment(ev.body)) return null;
   // a Google review: only a new one nobody has answered (events.ts googleReviewEvents)
   if (ev.provider === "greviews" && !ev.botMay) return null;
   return { conversationId: conversation, waMessageId };

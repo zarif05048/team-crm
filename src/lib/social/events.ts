@@ -22,8 +22,10 @@ export interface SocialEvent {
   mediaUrl?: string;
   /** ISO time the provider gives the message */
   at: string;
-  /** a post comment: the post it is under (its id, for its link) */
+  /** a post comment: the post/media id (Facebook builds a link from it; Instagram resolves permalink) */
   postId?: string;
+  /** a post comment: resolved clickable URL to the post or reel, when known */
+  postUrl?: string;
   /** a Google review: may the bot answer it (new, and not answered yet) */
   botMay?: boolean;
 }
@@ -52,7 +54,9 @@ export interface FbWebhookBody {
 }
 
 const ATTACHMENT_LABEL: Record<string, string> = {
-  video: "🎥 Video", audio: "🎙️ Voice message", file: "📄 Document", location: "📍 Location", fallback: "🔗 Link", template: "🔗 Link",
+  video: "🎥 Video", audio: "🎙️ Voice message", file: "📄 Document", location: "📍 Location",
+  fallback: "🔗 Link", template: "🔗 Link",
+  share: "🔗 Shared post", ig_reel: "🎬 Reel", reel: "🎬 Reel", story_mention: "📸 Mentioned in a story",
 };
 
 /** One message's content the way the inbox shows it. A sticker reads exactly as
@@ -66,7 +70,7 @@ function fbContent(m: NonNullable<FbMessaging["message"]>): Pick<SocialEvent, "t
     return { type: "image", body: text || "📷 Photo", mediaUrl: a.payload?.url };
   }
   const label = ATTACHMENT_LABEL[a.type ?? ""] ?? "[Unsupported message — open Facebook to view]";
-  const link = a.payload?.url && (a.type === "fallback" || a.type === "template") ? ` ${a.payload.url}` : "";
+  const link = a.payload?.url && (a.type === "fallback" || a.type === "template" || a.type === "share" || a.type === "ig_reel" || a.type === "reel") ? ` ${a.payload.url}` : "";
   return { type: "text", body: [text, `${label}${link}`].filter(Boolean).join("\n") };
 }
 
@@ -115,6 +119,87 @@ export function parseFacebookWebhook(body: FbWebhookBody, appId: string | string
         if (!pageId || !title) continue;
         out.push({
           provider: "facebook", accountId: pageId, userId: String(ev.sender.id), direction: "in",
+          messageId: ev.postback.mid || `postback-${ev.sender.id}-${ev.timestamp ?? Date.now()}`,
+          type: "text", body: title, at,
+        });
+      }
+    }
+  }
+  return out;
+}
+
+/* ------------------------------ Instagram ------------------------------ */
+
+interface IgMessaging {
+  sender?: { id?: string };
+  recipient?: { id?: string };
+  timestamp?: number;
+  message?: {
+    mid?: string; text?: string; is_echo?: boolean; is_deleted?: boolean;
+    app_id?: number | string; attachments?: FbAttachment[];
+  };
+  postback?: { mid?: string; title?: string; payload?: string };
+}
+interface IgChange {
+  field?: string;
+  value?: {
+    id?: string; text?: string; parent_id?: string;
+    from?: { id?: string; username?: string };
+    media?: { id?: string; media_product_type?: string };
+  };
+}
+export interface IgWebhookBody {
+  object?: string;
+  entry?: { id?: string; time?: number; messaging?: IgMessaging[]; changes?: IgChange[] }[];
+}
+
+function toIsoTime(ts: number | undefined): string {
+  if (!ts || !Number.isFinite(ts)) return new Date().toISOString();
+  return new Date(ts < 1_000_000_000_000 ? ts * 1000 : ts).toISOString();
+}
+
+/** Every comment or DM in an Instagram webhook body (`object === "instagram"`).
+ *  Skips the account's own comment replies so Hana never replies to herself. */
+export function parseInstagramWebhook(body: IgWebhookBody, appId: string | string[]): SocialEvent[] {
+  const ownIds = (Array.isArray(appId) ? appId : [appId]).filter(Boolean);
+  const out: SocialEvent[] = [];
+  if (body?.object !== "instagram") return out;
+  for (const entry of body.entry ?? []) {
+    const igId = String(entry.id ?? "");
+    const entryAt = toIsoTime(entry.time);
+    for (const ch of entry.changes ?? []) {
+      const v = ch.value;
+      if (ch.field !== "comments" || !v?.id) continue;
+      const userId = String(v.from?.id ?? "");
+      if (!igId || !userId || userId === igId) continue;
+      const text = (v.text ?? "").trim();
+      if (!text) continue;
+      out.push({
+        provider: "igcomments", accountId: igId, userId,
+        userName: (v.from?.username ?? "").trim() || undefined,
+        direction: "in", messageId: v.id, postId: v.media?.id,
+        type: "text", body: text, at: entryAt,
+      });
+    }
+    for (const ev of entry.messaging ?? []) {
+      const at = toIsoTime(ev.timestamp);
+      if (ev.message?.mid) {
+        if (ev.message.is_deleted) continue;
+        const echo = !!ev.message.is_echo;
+        const userId = String((echo ? ev.recipient?.id : ev.sender?.id) ?? "");
+        if (!igId || !userId) continue;
+        const content = fbContent(ev.message);
+        if (!content.body && !content.mediaUrl) continue;
+        out.push({
+          provider: "instagram", accountId: igId, userId, direction: echo ? "out" : "in",
+          own: echo && ownIds.includes(String(ev.message.app_id ?? "")),
+          messageId: ev.message.mid, at, ...content,
+        });
+      } else if (ev.postback && ev.sender?.id) {
+        const title = (ev.postback.title ?? "").trim();
+        if (!igId || !title) continue;
+        out.push({
+          provider: "instagram", accountId: igId, userId: String(ev.sender.id), direction: "in",
           messageId: ev.postback.mid || `postback-${ev.sender.id}-${ev.timestamp ?? Date.now()}`,
           type: "text", body: title, at,
         });

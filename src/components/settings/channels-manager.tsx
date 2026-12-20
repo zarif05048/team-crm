@@ -11,7 +11,7 @@ import { disconnectChannel } from "@/app/(app)/settings/actions";
 
 export interface ChannelRow {
   id: string;
-  provider: "facebook" | "tiktok" | "google";
+  provider: "facebook" | "instagram" | "tiktok" | "google";
   clinic: "dungun" | "paka";
   name: string | null;
   status: "active" | "reauth";
@@ -19,7 +19,7 @@ export interface ChannelRow {
   connected_at: string;
 }
 
-const LABEL = { facebook: "Facebook", tiktok: "TikTok", google: "Google reviews" } as const;
+const LABEL = { facebook: "Facebook", instagram: "Instagram", tiktok: "TikTok", google: "Google reviews" } as const;
 const BRANCH = { dungun: "Dungun", paka: "Paka" } as const;
 const linkBtn =
   "inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-surface px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50";
@@ -47,7 +47,7 @@ export function ChannelsManager({ channels, tiktokReady, googleReady, notice }: 
     <section id="channels" className="rounded-xl border border-slate-200 bg-surface">
       <header className="flex items-center gap-2 border-b border-slate-100 px-4 py-3">
         <MessagesSquare className="h-4 w-4 text-slate-500" />
-        <h2 className="text-sm font-semibold text-slate-800">Channels — Facebook, TikTok &amp; Google reviews</h2>
+        <h2 className="text-sm font-semibold text-slate-800">Channels — Facebook, Instagram, TikTok &amp; Google reviews</h2>
         <span className="rounded-full bg-slate-100 px-2 text-xs text-slate-500">{channels.length}</span>
       </header>
 
@@ -87,7 +87,7 @@ export function ChannelsManager({ channels, tiktokReady, googleReady, notice }: 
 
       <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 px-4 py-3">
         {/* plain links: each goes off to the provider's own sign-in page */}
-        <a href="/api/connect/facebook/start" className={linkBtn}>Connect Facebook pages</a>
+        <a href="/api/connect/facebook/start" className={linkBtn}>Connect Facebook &amp; Instagram</a>
         {googleReady
           ? <a href="/api/connect/google/start" className={linkBtn}>Connect Google reviews</a>
           : <span className="text-xs text-slate-400">Google reviews: waiting for the sign-in key (GOOGLE_BP_CLIENT_ID / GOOGLE_BP_CLIENT_SECRET on the server).</span>}
@@ -101,12 +101,13 @@ export function ChannelsManager({ channels, tiktokReady, googleReady, notice }: 
         )}
       </div>
       <p className="px-4 pb-3 text-[11px] leading-relaxed text-slate-400">
-        Facebook pages are matched to a clinic by their name (Dungun / Paka); each brings its Messenger messages and the comments under its
-        posts (a separate &quot;FB Comments&quot; line). Replies are possible for 24 hours after a person&apos;s last message on Facebook and 48 hours on
-        TikTok; a comment gets one private message within 7 days, or a public reply any time. Connect again after the CRM adds a feature, so the
-        page grants it. Google reviews: sign in with the Google account that manages the clinic&apos;s Business Profile; new reviews arrive within
-        about 10 minutes, and a reply is posted publicly under the review (sending again replaces it). Hana thanks 4–5★ reviews herself and only
-        drafts a reply for 1–3★ ones, as an internal note for staff to check.
+        Facebook pages are matched to a clinic by their name (Dungun / Paka); each brings its Messenger messages, its post comments (&quot;FB
+        Comments&quot;), and any linked Instagram Professional account&apos;s DMs and post/reel comments (&quot;IG Comments&quot;). Replies are possible
+        for 24 hours after a person&apos;s last message on Facebook/Instagram and 48 hours on TikTok; a comment gets one private message within
+        7 days, or a public reply any time. Connect again after the CRM adds a feature, so the page grants it. Google reviews: sign in with the
+        Google account that manages the clinic&apos;s Business Profile; new reviews arrive within about 10 minutes, and a reply is posted publicly
+        under the review (sending again replaces it). Hana thanks 4–5★ reviews herself and only drafts a reply for 1–3★ ones, as an internal
+        note for staff to check.
       </p>
     </section>
   );

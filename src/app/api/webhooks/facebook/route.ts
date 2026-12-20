@@ -3,10 +3,10 @@ import { after } from "next/server";
 import { verifySignature } from "@/lib/whatsapp/verify";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { runBotReply, type BotTrigger } from "@/lib/ai/bot";
-import { parseFacebookWebhook, type FbWebhookBody } from "@/lib/social/events";
+import { parseFacebookWebhook, parseInstagramWebhook, type FbWebhookBody, type IgWebhookBody } from "@/lib/social/events";
 import { accessTokenFor, findAccount, type ChannelAccount } from "@/lib/social/accounts";
 import { ingestSocialEvent } from "@/lib/social/ingest";
-import { facebookUserName, ownAppIds } from "@/lib/social/facebook";
+import { facebookUserName, instagramMediaPermalink, instagramUserName, ownAppIds } from "@/lib/social/facebook";
 
 // Messenger messages for the connected Facebook pages (lib/social). Node
 // runtime (node:crypto), never cached; the bot reply runs after the 200.
@@ -32,19 +32,36 @@ export async function POST(request: Request) {
     console.warn("[facebook] invalid webhook signature");
     return new NextResponse("Invalid signature", { status: 401 });
   }
-  let body: FbWebhookBody;
+  let body: FbWebhookBody & IgWebhookBody;
   try { body = JSON.parse(raw); } catch { return new NextResponse("Bad request", { status: 400 }); }
 
   try {
     const admin = createAdminClient();
     const accounts = new Map<string, ChannelAccount | null>();
     const triggers: BotTrigger[] = [];
-    for (const ev of parseFacebookWebhook(body, ownAppIds())) {
-      if (!accounts.has(ev.accountId)) accounts.set(ev.accountId, await findAccount(admin, "facebook", ev.accountId));
-      const acc = accounts.get(ev.accountId);
-      if (!acc) continue;   // a page that is not connected here
-      const trigger = await ingestSocialEvent(admin, acc, ev, async () =>
-        facebookUserName(ev.userId, await accessTokenFor("facebook", acc.external_id, admin)));
+    const appIds = ownAppIds();
+    const events = body.object === "instagram"
+      ? parseInstagramWebhook(body, appIds)
+      : parseFacebookWebhook(body, appIds);
+    for (const ev of events) {
+      const isIg = ev.provider === "instagram" || ev.provider === "igcomments";
+      const accountProvider = isIg ? "instagram" : "facebook";
+      const key = `${accountProvider}:${ev.accountId}`;
+      if (!accounts.has(key)) accounts.set(key, await findAccount(admin, accountProvider, ev.accountId));
+      const acc = accounts.get(key);
+      if (!acc) continue;   // a page / Instagram account that is not connected here
+      // Extra self-reply guard for IG comments: skip if commenter handle matches our own @username
+      if (ev.provider === "igcomments" && ev.userName && acc.name) {
+        if (ev.userName.toLowerCase() === acc.name.replace(/^@/, "").toLowerCase()) continue;
+      }
+      if (ev.provider === "igcomments" && ev.postId && !ev.postUrl) {
+        const permalink = await instagramMediaPermalink(ev.postId, await accessTokenFor("instagram", acc.external_id, admin)).catch(() => null);
+        if (permalink) ev.postUrl = permalink;
+      }
+      const trigger = await ingestSocialEvent(admin, acc, ev, async () => {
+        const token = await accessTokenFor(accountProvider, acc.external_id, admin);
+        return isIg ? instagramUserName(ev.userId, token) : facebookUserName(ev.userId, token);
+      });
       if (trigger) triggers.push(trigger);
     }
     if (triggers.length) {
@@ -53,7 +70,7 @@ export async function POST(request: Request) {
   } catch (err) {
     // still 200: Meta retries a failed webhook for hours, and a retry of a
     // message already stored is refused by its id anyway
-    console.error("[facebook] ingest error:", err);
+    console.error("[meta] ingest error:", err);
   }
   return new NextResponse("OK", { status: 200 });
 }

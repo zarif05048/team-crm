@@ -194,6 +194,8 @@ body {
 .chan-review { --chan-bg: #fff5d6; --chan-fg: #8a5600; --chan-bd: #f6d98a; --chan-stripe: #f5b301; }
 .chan-fb     { --chan-bg: #e8f0ff; --chan-fg: #1d4ed8; --chan-bd: #c0d4ff; --chan-stripe: #1877f2; }
 .chan-fbc    { --chan-bg: #eef0ff; --chan-fg: #4338ca; --chan-bd: #cfd3fa; --chan-stripe: #6366f1; }
+.chan-ig     { --chan-bg: #fce8f1; --chan-fg: #c11c62; --chan-bd: #f8bed7; --chan-stripe: #e1306c; }
+.chan-igc    { --chan-bg: #f6e8f7; --chan-fg: #9c257a; --chan-bd: #e9c0ec; --chan-stripe: #c13584; }
 .chan-tt     { --chan-bg: #fdecf5; --chan-fg: #be185d; --chan-bd: #f8c6df; --chan-stripe: #ec4899; }
 .chan-web    { --chan-bg: #e5f7f4; --chan-fg: #0f766e; --chan-bd: #b3e6df; --chan-stripe: #14b8a6; }
 .chan-mkt    { --chan-bg: #f3eeff; --chan-fg: #6d28d9; --chan-bd: #ddcdff; --chan-stripe: #8b5cf6; }
@@ -202,6 +204,8 @@ body {
 [data-theme="dark"] .chan-review { --chan-bg: #2c2208; --chan-fg: #fcd34d; --chan-bd: #5e4612; }
 [data-theme="dark"] .chan-fb     { --chan-bg: #0f1c3a; --chan-fg: #93b4ff; --chan-bd: #253f7a; }
 [data-theme="dark"] .chan-fbc    { --chan-bg: #191a3a; --chan-fg: #a9b4fd; --chan-bd: #35367c; }
+[data-theme="dark"] .chan-ig     { --chan-bg: #321022; --chan-fg: #f99ac2; --chan-bd: #6b2144; }
+[data-theme="dark"] .chan-igc    { --chan-bg: #2b1332; --chan-fg: #e8a4f0; --chan-bd: #5e276b; }
 [data-theme="dark"] .chan-tt     { --chan-bg: #2e1222; --chan-fg: #f9a8d4; --chan-bd: #612346; }
 [data-theme="dark"] .chan-web    { --chan-bg: #0b2724; --chan-fg: #5eead4; --chan-bd: #1c4e48; }
 [data-theme="dark"] .chan-mkt    { --chan-bg: #221a3a; --chan-fg: #c4b5fd; --chan-bd: #44367c; }
@@ -215,6 +219,8 @@ body {
 .chan-review { --chan-solid: #f5b301; --chan-solid-fg: #1f1600; }
 .chan-fb     { --chan-solid: #1d4ed8; --chan-solid-fg: #ffffff; }
 .chan-fbc    { --chan-solid: #4f46e5; --chan-solid-fg: #ffffff; }
+.chan-ig     { --chan-solid: #e1306c; --chan-solid-fg: #ffffff; }
+.chan-igc    { --chan-solid: #c13584; --chan-solid-fg: #ffffff; }
 .chan-tt     { --chan-solid: #db2777; --chan-solid-fg: #ffffff; }
 .chan-web    { --chan-solid: #0f766e; --chan-solid-fg: #ffffff; }
 .chan-mkt    { --chan-solid: #7c3aed; --chan-solid-fg: #ffffff; }

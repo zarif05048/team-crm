@@ -71,7 +71,7 @@ export default async function ThreadPage({
   // program) have no Meta 24h-window rule — always open for free-text replies.
   const bridged = webChat || (conversation.whatsapp_number.phone_number_id?.startsWith("unofficial:") ?? false);
   // a comment can always be answered publicly — the 7 days are for the private message
-  const comments = social?.provider === "fbcomments";
+  const comments = social?.provider === "fbcomments" || social?.provider === "igcomments";
   // a Google review can be answered any time
   const review = social?.provider === "greviews";
   const windowOpen = bridged || comments || review || (social
@@ -174,6 +174,7 @@ export default async function ThreadPage({
           sendableLines={sendableLines}
           closedNote={social ? windowClosedNote(social.provider) : undefined}
           commentThread={comments}
+          commentDmLabel={social?.provider === "igcomments" ? "Instagram DM" : "Messenger"}
         />
       </div>
     </ThreadSearchProvider>

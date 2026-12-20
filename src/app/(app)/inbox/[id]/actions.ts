@@ -155,7 +155,7 @@ export async function sendReply(
       return { ok: false, error: `This person is on ${SOCIAL[social.provider].label} — reply in this thread.` };
     }
     // a public reply under a comment has no time limit; a private message does
-    const asPublic = social.provider === "fbcomments" && !!publicReply;
+    const asPublic = (social.provider === "fbcomments" || social.provider === "igcomments") && !!publicReply;
     if (!asPublic && !socialWindowOpen(social.provider, conv.last_inbound_at)) {
       return { ok: false, error: windowClosedNote(social.provider) };
     }
@@ -280,7 +280,7 @@ export async function sendTemplateReply(
     return { ok: false, error: "Templates are for WhatsApp — on the Google web chat just type a reply." };
   }
   if (socialLineOf(conv.whatsapp_number.phone_number_id)) {
-    return { ok: false, error: "Templates are for WhatsApp — they cannot reopen a Facebook or TikTok chat." };
+    return { ok: false, error: "Templates are for WhatsApp — they cannot reopen a Facebook, Instagram or TikTok chat." };
   }
 
   const result = await sendTemplate(

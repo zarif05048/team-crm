@@ -89,7 +89,7 @@ export async function listAccountsWithTokens(
 
 /** Resolve a working token from an already-fetched channel_accounts row (avoids a duplicate SELECT). */
 export async function accessTokenForRow(admin: Admin, row: TokenAccountRow): Promise<string> {
-  if (row.provider === "facebook") return unseal(row.access_token);
+  if (row.provider === "facebook" || row.provider === "instagram") return unseal(row.access_token);
   const fresh = row.expires_at && Date.parse(row.expires_at) - Date.now() > 10 * 60_000;
   if (fresh) return unseal(row.access_token);
   if (row.provider === "google") return (await renewGoogle(admin, row)) ?? unseal(row.access_token);
@@ -101,7 +101,13 @@ export async function accessTokenFor(provider: SocialProvider, externalId: strin
     .select("id, provider, external_id, clinic, name, status, last_error, expires_at, refresh_expires_at, connected_at, updated_at, access_token, refresh_token")
     .eq("provider", provider).eq("external_id", externalId).maybeSingle();
   const row = data as Row | null;
-  if (!row) throw new Error(`This ${provider === "facebook" ? "Facebook page" : provider === "google" ? "Google Business Profile" : "TikTok account"} is not connected (Settings → Channels).`);
+  if (!row) {
+    const label = provider === "facebook" ? "Facebook page"
+      : provider === "instagram" ? "Instagram account"
+      : provider === "google" ? "Google Business Profile"
+      : "TikTok account";
+    throw new Error(`This ${label} is not connected (Settings → Channels).`);
+  }
   return accessTokenForRow(admin, row);
 }
 

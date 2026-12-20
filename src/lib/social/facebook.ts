@@ -29,6 +29,8 @@ export const FB_SCOPES = [
   "pages_show_list", "pages_messaging", "pages_manage_metadata",
   // the comments under the page's posts (owner, 12 Nov 2026): read them, answer under them
   "pages_read_engagement", "pages_read_user_content", "pages_manage_engagement",
+  // linked Instagram Professional accounts (Dungun & Paka): read & answer comments and DMs
+  "instagram_basic", "instagram_manage_comments", "instagram_manage_messages",
 ];
 /* The Meta app is a BUSINESS app, whose sign-in (Facebook Login for Business)
    ignores a scope list and asks for a saved configuration instead: "CRM
@@ -39,6 +41,8 @@ export const fbLoginConfigId = () =>
   pagesAppReady() ? process.env.FB_APP_LOGIN_CONFIG_ID || PAGES_APP.loginConfig : process.env.FB_LOGIN_CONFIG_ID || "2210627403187183";
 /** Messenger, and "feed" — which carries the comments under the page's posts. */
 const PAGE_FIELDS = "messages,messaging_postbacks,message_echoes,feed";
+/** Instagram webhooks: comments under posts/reels and Instagram DMs. */
+const IG_FIELDS = "comments,messages,messaging_postbacks";
 
 async function graph<T>(path: string, init?: RequestInit & { query?: Record<string, string> }): Promise<T> {
   const url = new URL(`${GRAPH}/${version()}/${path}`);
@@ -119,6 +123,56 @@ export async function ensurePageWebhook(callbackUrl: string): Promise<void> {
   });
 }
 
+/** Point the app's Instagram webhook at this CRM (comments + DMs). */
+export async function ensureInstagramWebhook(callbackUrl: string): Promise<void> {
+  const verify = process.env.WHATSAPP_VERIFY_TOKEN;
+  if (!verify) throw new Error("WHATSAPP_VERIFY_TOKEN is not set");
+  await graph(`${metaAppId()}/subscriptions`, {
+    method: "POST",
+    query: {
+      object: "instagram", callback_url: callbackUrl, fields: IG_FIELDS, verify_token: verify,
+      access_token: `${metaAppId()}|${appSecret()}`,
+    },
+  });
+}
+
+export interface IgAccount { id: string; username?: string; name?: string }
+
+/** The Instagram Professional account linked to a Facebook page, if any
+ *  (soft-fails to null when no IG account is linked or IG scopes are not granted yet). */
+export async function fetchLinkedInstagram(pageId: string, pageToken: string): Promise<IgAccount | null> {
+  try {
+    const r = await graph<{ instagram_business_account?: { id?: string; username?: string; name?: string } }>(pageId, {
+      query: { fields: "instagram_business_account{id,username,name}", access_token: pageToken },
+    });
+    const ig = r.instagram_business_account;
+    return ig?.id ? { id: ig.id, username: ig.username, name: ig.name } : null;
+  } catch (e) {
+    console.warn(`[instagram] linked account lookup for page ${pageId}:`, (e as Error).message);
+    return null;
+  }
+}
+
+/** An Instagram user's name or @username (for DMs where the webhook only gives IGSID). */
+export async function instagramUserName(igsid: string, pageToken: string): Promise<string | null> {
+  try {
+    const p = await graph<{ name?: string; username?: string }>(igsid, {
+      query: { fields: "name,username", access_token: pageToken },
+    });
+    return (p.name || (p.username ? `@${p.username}` : "")).trim() || null;
+  } catch { return null; }
+}
+
+/** Clickable permalink of an Instagram post or reel (e.g. https://www.instagram.com/p/...). */
+export async function instagramMediaPermalink(mediaId: string, pageToken: string): Promise<string | null> {
+  try {
+    const m = await graph<{ permalink?: string }>(mediaId, {
+      query: { fields: "permalink", access_token: pageToken },
+    });
+    return m.permalink?.trim() || null;
+  } catch { return null; }
+}
+
 /** The person's name, when Meta will give it (it needs a permission the app
  *  may not have yet — then the inbox names them "Facebook XXXX"). */
 export async function facebookUserName(psid: string, pageToken: string): Promise<string | null> {
@@ -161,6 +215,43 @@ export async function replyToCommentPublicly(
   if (!text.trim()) return { ok: false, error: "Message is empty." };
   try {
     const r = await graph<{ id?: string }>(`${commentId}/comments`, {
+      method: "POST", query: { access_token: pageToken, message: text.trim() },
+    });
+    return { ok: true, commentId: r.id };
+  } catch (e) {
+    return { ok: false, error: (e as Error).message };
+  }
+}
+
+/** One Instagram DM (inside the 24h window) or private reply to an IG comment (within 7 days).
+ *  Uses the linked Facebook Page access token against POST /me/messages. */
+export async function sendInstagramMessage(
+  pageToken: string, igsid: string | null, message: Record<string, unknown>,
+  /** a PRIVATE REPLY: one Instagram DM to whoever wrote this IG comment */
+  to?: { commentId: string },
+): Promise<FbSendResult> {
+  try {
+    const recipient = to ? { comment_id: to.commentId } : { id: igsid };
+    const r = await graph<{ message_id?: string }>("me/messages", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      query: { access_token: pageToken },
+      body: JSON.stringify({ recipient, message }),
+    });
+    return { ok: true, messageId: r.message_id };
+  } catch (e) {
+    const err = e as Error & { code?: number };
+    return { ok: false, error: err.message, reconnect: err.code === 190 };
+  }
+}
+
+/** A public reply under an Instagram comment, as the Instagram account. */
+export async function replyToInstagramCommentPublicly(
+  commentId: string, pageToken: string, text: string,
+): Promise<{ ok: boolean; commentId?: string; error?: string }> {
+  if (!text.trim()) return { ok: false, error: "Message is empty." };
+  try {
+    const r = await graph<{ id?: string }>(`${commentId}/replies`, {
       method: "POST", query: { access_token: pageToken, message: text.trim() },
     });
     return { ok: true, commentId: r.id };

@@ -521,8 +521,9 @@ export async function runBotReply(trigger: BotTrigger): Promise<void> {
       `[bot] reply for ${trigger.conversationId}: ${replyText.slice(0, 800)}`,
     );
 
-    // a Facebook post comment: privately in Messenger AND under the comment (lib/social/send.ts)
-    const result = socialLineOf(number.phone_number_id)?.provider === "fbcomments"
+    // a Facebook or Instagram post comment: privately in DM AND publicly under the comment (lib/social/send.ts)
+    const socialProvider = socialLineOf(number.phone_number_id)?.provider;
+    const result = socialProvider === "fbcomments" || socialProvider === "igcomments"
       ? await sendSocial(number.phone_number_id, contact.wa_id, { kind: "text", body: replyText, alsoPublic: true })
       : await sendText(number.phone_number_id, contact.wa_id, replyText);
     if (!result.ok) {

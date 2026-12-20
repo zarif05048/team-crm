@@ -35,6 +35,7 @@ export function Composer({
   sendableLines = [],
   closedNote,
   commentThread = false,
+  commentDmLabel = "Messenger",
 }: {
   conversationId: string;
   windowOpen: boolean;
@@ -42,11 +43,13 @@ export function Composer({
   cannedReplies: CannedReply[];
   currentNumberId?: string;
   sendableLines?: SendableLine[];
-  /** Facebook / TikTok: what to say when the reply window has closed — there
+  /** Facebook / Instagram / TikTok: what to say when the reply window has closed — there
    *  is no template to reopen those, so no template button either. */
   closedNote?: string;
-  /** a Facebook post-comment thread: choose a private message or a public reply */
+  /** a Facebook or Instagram post-comment thread: choose a private message or a public reply */
   commentThread?: boolean;
+  /** label for the private-reply option on comment threads ("Messenger" or "Instagram DM") */
+  commentDmLabel?: string;
 }) {
   const router = useRouter();
   const [mode, setMode] = useState<Mode>("reply");
@@ -221,7 +224,7 @@ export function Composer({
       {commentThread && mode === "reply" && (
         <div className="mb-2 flex flex-wrap items-center gap-1.5 text-xs">
           <span className="text-slate-500">Reply as:</span>
-          {([[true, "Public reply under the comment"], [false, "Private message (Messenger)"]] as const).map(([pub, label]) => (
+          {([[true, "Public reply under the comment"], [false, `Private message (${commentDmLabel})`]] as const).map(([pub, label]) => (
             <button key={label} type="button" onClick={() => setPublicReply(pub)}
               className={publicReply === pub
                 ? "rounded-full bg-brand-600 px-2.5 py-1 font-semibold text-white"

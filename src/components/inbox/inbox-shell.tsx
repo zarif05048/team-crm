@@ -20,6 +20,8 @@ const GROUPS = [
   { key: "gr-paka", label: "Google Review Paka", match: (l: string) => l === "Review · Paka" },
   { key: "fb-dungun", label: "Facebook Dungun", match: (l: string) => /^(Facebook|FB Comment) · Dungun$/.test(l) },
   { key: "fb-paka", label: "Facebook Paka", match: (l: string) => /^(Facebook|FB Comment) · Paka$/.test(l) },
+  { key: "ig-dungun", label: "Instagram Dungun", match: (l: string) => /^(Instagram|IG Comment) · Dungun$/.test(l) },
+  { key: "ig-paka", label: "Instagram Paka", match: (l: string) => /^(Instagram|IG Comment) · Paka$/.test(l) },
 ] as const;
 const groupOf = (label: string) => GROUPS.find((g) => g.match(label))?.key ?? null;
 import { ResizableSplit } from "@/components/resizable-split";

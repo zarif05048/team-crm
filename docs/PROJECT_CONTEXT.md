@@ -319,6 +319,22 @@ like a WhatsApp chat; staff and the AI bot answer from the same thread.
   `facebook.ts` uses the pages app once `FB_APP_SECRET` is set; the webhook
   accepts either app's signature and echoes from either are "own". Token
   sealing stays on META_APP_SECRET, so stored tokens still open.
+- **Instagram comments & DMs (added 2026-12-20)**: rides on the same Meta app
+  ("Hijraa Pages Inbox") and Facebook Login flow. Reconnecting via Settings →
+  Channels → **Connect Facebook & Instagram** queries each Dungun/Paka page's
+  `instagram_business_account`, stores it in `channel_accounts` with
+  `provider = 'instagram'` (sealed Page Access Token — needs migration
+  `2026-12-20_instagram_channel.sql`), and subscribes the app's `instagram`
+  webhook (`comments,messages,messaging_postbacks`) to `/api/webhooks/facebook`
+  (also aliased at `/api/webhooks/instagram`). Lines are `ig:<clinic>:<ig id>`
+  ("Instagram · Dungun/Paka", 24h DM window, 1,000-char limit) and
+  `igc:<clinic>:<ig id>` ("Instagram Comments · Dungun/Paka", 7d one private
+  DM via `POST /me/messages` with `recipient.comment_id` + public reply via
+  `POST /{comment-id}/replies`). Hana answers `isEnquiryComment` comments both
+  privately and publicly (falling back to public-only if a user restricts DMs),
+  always directing patients to the branch's WhatsApp link. Needs
+  `instagram_basic`, `instagram_manage_comments`, `instagram_manage_messages`
+  added to the Meta Login config + App Review, and pages reconnected in Settings.
 - Tests: `scripts/test-social-channels.mjs` (offline).
 
 ## Google reviews in the inbox (added 2026-11-12)

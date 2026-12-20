@@ -18,11 +18,10 @@
 // the tests can all read it.
 
 /** Whose account a line runs on — what channel_accounts holds a token for. */
-export type SocialProvider = "facebook" | "tiktok" | "google";
-/** A kind of inbox line: Messenger, the comments under a page's posts (owner,
- *  12 Nov 2026: "yes add comments too"), or TikTok messages. Comments run on
- *  the same Facebook page connection as Messenger. */
-export type SocialChannel = "facebook" | "tiktok" | "fbcomments" | "greviews";
+export type SocialProvider = "facebook" | "instagram" | "tiktok" | "google";
+/** A kind of inbox line: Messenger, Facebook comments, Instagram DM,
+ *  Instagram comments (linked to the Facebook page), TikTok, or Google reviews. */
+export type SocialChannel = "facebook" | "fbcomments" | "instagram" | "igcomments" | "tiktok" | "greviews";
 export type SocialClinic = "dungun" | "paka";
 
 export const SOCIAL = {
@@ -39,6 +38,21 @@ export const SOCIAL = {
     account: "facebook", prefix: "fbc:", label: "Facebook Comments", app: "Facebook post comments", tag: "facebook-comment", color: "#4267b2",
     windowHours: 7 * 24,
     maxText: 2000,
+  },
+  /* Instagram Professional accounts linked to the Dungun & Paka Facebook pages:
+     DMs (24h window, 1,000-char limit) and post/reel comments (1 private DM
+     within 7 days + public reply under the comment). */
+  instagram: {
+    account: "instagram", prefix: "ig:", label: "Instagram", app: "Instagram DM", tag: "instagram", color: "#e1306c",
+    /** Meta: free replies within 24 hours of the person's last Instagram DM. */
+    windowHours: 24,
+    /** Instagram Messaging API refuses a text over 1,000 characters. */
+    maxText: 1000,
+  },
+  igcomments: {
+    account: "instagram", prefix: "igc:", label: "Instagram Comments", app: "Instagram post comments", tag: "instagram-comment", color: "#c13584",
+    windowHours: 7 * 24,
+    maxText: 1000,
   },
   tiktok: {
     account: "tiktok", prefix: "tt:", label: "TikTok", app: "TikTok messages", tag: "tiktok", color: "#111827",
@@ -82,6 +96,8 @@ export function providerOf(id: string | null | undefined): SocialChannel | null 
   if (!id) return null;
   if (id.startsWith(SOCIAL.fbcomments.prefix)) return "fbcomments";
   if (id.startsWith(SOCIAL.facebook.prefix)) return "facebook";
+  if (id.startsWith(SOCIAL.igcomments.prefix)) return "igcomments";
+  if (id.startsWith(SOCIAL.instagram.prefix)) return "instagram";
   if (id.startsWith(SOCIAL.tiktok.prefix)) return "tiktok";
   if (id.startsWith(SOCIAL.greviews.prefix)) return "greviews";
   return null;
@@ -137,6 +153,10 @@ export function windowClosedNote(provider: SocialChannel): string {
     return "Facebook only allows a private message about a comment within 7 days of it, and that time has passed. " +
       "Switch to Public reply to answer under the comment, or leave an Internal note.";
   }
+  if (provider === "igcomments") {
+    return "Instagram only allows a private message about a comment within 7 days of it, and that time has passed. " +
+      "Switch to Public reply to answer under the comment, or leave an Internal note.";
+  }
   return `${s.label} only allows a reply within ${s.windowHours} hours of the person's last message, and that time has passed. ` +
     `The chat reopens by itself when they message again — until then, leave an Internal note or reach them another way.`;
 }
@@ -184,15 +204,19 @@ export function socialChatNote(phoneNumberId: string | null | undefined): string
       `Do not ask questions you expect an answer to here, do not quote prices, and do not send posters or several messages.`
     );
   }
-  if (line.provider === "fbcomments") {
+  if (line.provider === "fbcomments" || line.provider === "igcomments") {
+    const isIg = line.provider === "igcomments";
+    const where = isIg ? "post or reel on the Instagram account" : "post on the Facebook page";
+    const dm = isIg ? "Instagram DM" : "Messenger message";
+    const platform = isIg ? "Instagram" : "Facebook";
     return (
-      `CHANNEL: these are PUBLIC COMMENTS the person wrote under a post on the Facebook page of ${line.clinicName} — NOT WhatsApp, and not a private chat. ` +
-      `Your reply is sent to them as ONE PRIVATE Messenger message (Facebook allows only one per comment) AND the same words are posted PUBLICLY under their comment, for everyone reading the post. ` +
+      `CHANNEL: these are PUBLIC COMMENTS the person wrote under a ${where} of ${line.clinicName} — NOT WhatsApp, and not a private chat. ` +
+      `Your reply is sent to them as ONE PRIVATE ${dm} (${platform} allows only one per comment) AND the same words are posted PUBLICLY under their comment, for everyone reading the post. ` +
       `So write ONE short, complete message: answer what they asked (prices, opening hours, how to book). Assume the ${line.branch} branch unless they say otherwise. ` +
       whatsappInvite(line.clinic) +
       `Do NOT introduce yourself — no "Saya Hana", no "pembantu AI", no assistant name — just answer. ` +
-    `Write like a person at the clinic replying — warm, natural, conversational Malay (or the language they used), the way friendly staff text: short sentences, no bullet lists, no headings, no stiff or robotic phrasing, no "Sebagai pembantu AI". If someone sincerely asks whether they are talking to a bot or a person, answer honestly. ` +
-      `Because it is public, keep it to what anyone may read: services, prices, hours, how to book. Never mention their health, symptoms, name, phone or IC, even if they wrote them. Do not send leaflets or several messages; no markdown.`
+      `Write like a person at the clinic replying — warm, natural, conversational Malay (or the language they used), the way friendly staff text: short sentences, no bullet lists, no headings, no stiff or robotic phrasing, no "Sebagai pembantu AI". If someone sincerely asks whether they are talking to a bot or a person, answer honestly. ` +
+      `Because it is public, keep it to what anyone may read: services, prices, hours, how to book. Never mention their health, symptoms, name, phone or IC, even if they wrote them. Do not send leaflets or several messages; no markdown; keep it well under ${SOCIAL[line.provider].maxText} characters.`
     );
   }
   const s = SOCIAL[line.provider];

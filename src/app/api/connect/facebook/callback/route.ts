@@ -1,6 +1,6 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { adminId, backToSettings, callbackUrl, webhookUrl } from "@/lib/social/connect";
-import { ensurePageWebhook, facebookPagesFromCode, subscribePage } from "@/lib/social/facebook";
+import { ensureInstagramWebhook, ensurePageWebhook, facebookPagesFromCode, fetchLinkedInstagram, subscribePage } from "@/lib/social/facebook";
 import { saveAccount } from "@/lib/social/accounts";
 import { CLINICS, clinicFromName } from "@/lib/social/lines";
 import { readState } from "@/lib/social/seal";
@@ -30,6 +30,7 @@ export async function GET(request: Request) {
     await ensurePageWebhook(webhookUrl("facebook"));
     const admin = createAdminClient();
     const connected: string[] = [], skipped: string[] = [], failed: string[] = [];
+    let igConnected = 0;
     for (const page of pages) {
       const clinic = clinicFromName(page.name);
       if (!clinic) { skipped.push(page.name); continue; }
@@ -39,9 +40,31 @@ export async function GET(request: Request) {
           provider: "facebook", externalId: page.id, clinic, name: page.name, accessToken: page.accessToken, connectedBy: uid,
         });
         connected.push(`${page.name} (${CLINICS[clinic].branch})`);
+        // Also connect any Instagram Professional account linked to this Facebook page
+        const ig = await fetchLinkedInstagram(page.id, page.accessToken);
+        if (ig) {
+          const igLabel = ig.username ? `@${ig.username}` : (ig.name || page.name);
+          try {
+            await saveAccount(admin, {
+              provider: "instagram", externalId: ig.id, clinic, name: igLabel, accessToken: page.accessToken, connectedBy: uid,
+            });
+            igConnected++;
+            connected.push(`Instagram ${igLabel} (${CLINICS[clinic].branch})`);
+          } catch (igErr) {
+            const msg = (igErr as Error).message;
+            failed.push(`Instagram ${igLabel}: ${msg.includes("channel_accounts_provider_check")
+              ? "run the 2026-12-20_instagram_channel.sql migration in Supabase first"
+              : msg}`);
+          }
+        }
       } catch (e) {
         failed.push(`${page.name}: ${(e as Error).message}`);
       }
+    }
+    if (igConnected > 0) {
+      await ensureInstagramWebhook(webhookUrl("facebook")).catch((e) => {
+        console.warn("[instagram] webhook subscription skipped:", (e as Error).message);
+      });
     }
     const parts = [
       connected.length ? `Connected: ${connected.join(", ")}.` : "",
