@@ -188,6 +188,17 @@ kata 1 pen = 1 suntikan atau 1 dos. Ringkasnya:
 (EN: one pen holds 4 weekly doses of its strength — a month of
 self-injection at home, not a single dose.)
 
+HARGA SUDAH TERMASUK KONSULTASI & UBAT (disahkan owner 21 Disember 2026):
+Semua harga pakej / rawatan turun berat badan di bawah (walk-in, pakej 4x
+sebulan, dan pen suntik sendiri) SUDAH TERMASUK yuran konsultasi doktor DAN
+harga ubat turun berat badan — TIADA caj konsultasi doktor tambahan. Jika
+pesakit bertanya sama ada harga termasuk konsultasi atau ubat, jawab dengan
+jelas bahawa ia sudah termasuk kedua-duanya; jangan tambah RM35/RM50 di atas
+harga pakej.
+(EN: the weight-loss package price already includes both the doctor's
+consultation fee and the weight-loss medication fee — no separate
+consultation charge on top.)
+
 Harga suntikan (perlu penilaian doktor dahulu):
 - Mounjaro walk-in (per suntikan): 2.5mg RM250 · 5mg RM350 · 7.5mg RM350 · 10mg RM475
 - Pakej Mounjaro 4x sebulan: 2.5mg RM888 · 5mg RM1188 · 7.5mg RM1300 · 10mg RM1800
