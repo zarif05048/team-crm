@@ -171,7 +171,15 @@ export async function facebookUserName(psid: string, pageToken: string): Promise
     const p = await graph<{ first_name?: string; last_name?: string; name?: string }>(psid, {
       query: { fields: "first_name,last_name,name", access_token: pageToken },
     });
-    return (p.name || [p.first_name, p.last_name].filter(Boolean).join(" ")).trim() || null;
+    const name = (p.name || [p.first_name, p.last_name].filter(Boolean).join(" ")).trim();
+    if (name) return name;
+  } catch { /* Meta keeps the profile behind a permission of its own */ }
+  // the page's own chat with this person names them all the same (seen 22 Dec 2026)
+  try {
+    const c = await graph<{ data?: { participants?: { data?: { id?: string; name?: string }[] } }[] }>("me/conversations", {
+      query: { platform: "messenger", user_id: psid, fields: "participants", access_token: pageToken },
+    });
+    return c.data?.flatMap((x) => x.participants?.data ?? []).find((x) => x.id === psid)?.name?.trim() || null;
   } catch { return null; }
 }
 

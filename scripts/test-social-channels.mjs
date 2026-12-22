@@ -9,14 +9,14 @@ import vm from "node:vm";
 import ts from "typescript";
 
 process.env.META_APP_SECRET = "test-app-secret";
-const cache = new Map();
+const cache = new Map(), refreshed = [];
 function load(name) {
   if (cache.has(name)) return cache.get(name).exports;
   const src = readFileSync(new URL(`../src/lib/social/${name}.ts`, import.meta.url), "utf8");
   const js = ts.transpileModule(src, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText;
   const mod = { exports: {} };
   cache.set(name, mod);
-  const require = (id) => (id === "node:crypto" ? crypto : id.startsWith("./") ? load(id.slice(2)) : id === "../brand" ? load("../brand") : {});
+  const require = (id) => (id === "node:crypto" ? crypto : id.startsWith("./") ? load(id.slice(2)) : id === "../brand" ? load("../brand") : id === "@/lib/data/cache" ? { CACHE_TAGS: { numbers: "crm-numbers" }, invalidateLookupCache: (t) => refreshed.push(t) } : {});
   vm.runInNewContext(js, { module: mod, exports: mod.exports, require, process, Buffer, URL, console, Date, JSON, Math, Object, Number, String });
   return mod.exports;
 }
@@ -253,7 +253,7 @@ const ev = (over) => ({ provider: "facebook", accountId: "PAGE1", userId: "U1", 
 
 await check("a first message makes the line, the contact, the thread and its tag — and asks the bot", async () => {
   const admin = fakeAdmin();
-  let asked = 0;
+  let asked = 0; refreshed.length = 0;
   const trigger = await I.ingestSocialEvent(admin, PAGE, ev({}), async () => { asked++; return "Aminah Binti Ali"; });
   eq((admin.rows.whatsapp_numbers.map((r) => [r.phone_number_id, r.display_name, r.phone_display])), [["fb:dungun:PAGE1", "Facebook · Dungun", "Klinik Hijraa 24 Jam Dungun"]]);
   eq((admin.rows.contacts.map((r) => [r.wa_id, r.name, r.phone_number ?? null])), [["fb:U1", "Aminah Binti Ali", null]]);
@@ -267,6 +267,7 @@ await check("a first message makes the line, the contact, the thread and its tag
   // a second message: same thread, the name is not asked for again
   await I.ingestSocialEvent(admin, PAGE, ev({ messageId: "m2", body: "Pukul berapa buka?" }), async () => { asked++; return "x"; });
   eq([admin.rows.contacts.length, admin.rows.conversations.length, admin.rows.messages.length, admin.rows.conversation_tags.length, asked], [1, 1, 2, 1, 1]);
+  eq(refreshed, ["crm-numbers"]);   // a new line only: the inbox must know its name at once
 });
 
 await check("no name from Facebook: the thread still has something to be called; TikTok gives its own", async () => {

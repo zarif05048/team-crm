@@ -4,6 +4,7 @@
 import type { createAdminClient } from "@/lib/supabase/admin";
 import type { BotTrigger } from "@/lib/ai/bot";
 import type { SocialEvent } from "./events";
+import { CACHE_TAGS, invalidateLookupCache } from "@/lib/data/cache";
 import { SOCIAL, contactId, isEnquiryComment, lineId, lineName, messageId, type SocialChannel, type SocialClinic, type SocialProvider } from "./lines";
 
 type Admin = ReturnType<typeof createAdminClient>;
@@ -30,6 +31,7 @@ async function ensureLine(admin: Admin, acc: IngestAccount, channel: SocialChann
     phone_display: acc.name || SOCIAL[channel].app,
   }, { onConflict: "phone_number_id", ignoreDuplicates: false }).select("id").single();
   if (error || !data) throw new Error(`social line: ${error?.message}`);
+  invalidateLookupCache(CACHE_TAGS.numbers);   // or the inbox calls it "Unknown line" for five minutes
   return data.id as string;
 }
 

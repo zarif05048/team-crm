@@ -158,4 +158,11 @@ await check("pressing Cancel at the company reads as a cancel, not a fault", () 
   assert.equal(m("error=server_error&error_description=Try+later"), "Try later"); assert.match(m("error=server_error"), /did not finish \(server_error\)/);
   assert.equal(G.wasCancelled("Try later"), false); assert.equal(G.wasCancelled(undefined), false);
 });
+await check("a Messenger person is named from the page's own chat when Meta keeps the profile back", async () => {
+  const chat = { data: [{ participants: { data: [{ id: "77", name: "Aisyah" }, { id: "900", name: "The Page" }] } }] }, no = { status: 400, body: { error: { message: "no permission", code: 100 } } };
+  const c = crm(SIHAT, { answer: (u) => (u.includes("/me/conversations") ? { status: 200, body: chat } : no) }), name = c.at("lib/social/facebook.ts").facebookUserName;
+  assert.equal(await name("77", "t"), "Aisyah"); assert.match(c.calls.at(-1)[0], /user_id=77/); assert.equal(await name("78", "t"), null, "never the page's name, nor another person's");
+  assert.equal(await crm(SIHAT, { answer: () => no }).at("lib/social/facebook.ts").facebookUserName("77", "t"), null);
+  const p = crm(SIHAT, { answer: () => ({ status: 200, body: { first_name: "Aisyah", last_name: "K" } }) }); assert.equal(await p.at("lib/social/facebook.ts").facebookUserName("77", "t"), "Aisyah K"); assert.equal(p.calls.length, 1);
+});
 console.log(`All ${n} channel-connect checks passed.`);
