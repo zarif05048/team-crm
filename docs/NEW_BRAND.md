@@ -13,7 +13,7 @@ terms or take the paid plan before selling it.
    Leave out what is not known: the bot then passes that question to staff.
 3. `node scripts/new-brand.mjs settings.json <folder outside this repository>`
    writes `setup.sql` and `vercel.env`.
-4. **Supabase**: new project (Singapore) → SQL Editor → paste `setup.sql` → Run.
+4. **Supabase**: new project. Choose the region **Southeast Asia (Singapore)** before creating it: "Auto" may pick Tokyo, and it cannot be changed later. → SQL Editor → paste `setup.sql` → Run.
 5. **Vercel**: new project from this repository's `master`, region `sin1`. Fill
    the empty lines of `vercel.env` and add them all, then deploy.
    `NEXT_PUBLIC_…` values are read when it builds: after changing one, redeploy.

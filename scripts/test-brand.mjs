@@ -95,13 +95,12 @@ await check("the kit: settings to fill, secrets of its own", () => {
 });
 await check("the kit's database builds from nothing, for this clinic's branches, members only", async () => {
   const pg = new PGlite({ extensions: { pg_trgm, pgcrypto } });
-  // what a Supabase project comes with
+  // what a new Supabase project comes with: its API sees no table made later, so the file must open that itself
   await pg.exec(`create role anon; create role authenticated; create role service_role bypassrls;
     create schema auth; create table auth.users (id uuid primary key default gen_random_uuid(), email text, raw_user_meta_data jsonb not null default '{}');
     create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('test.uid', true), '')::uuid $$;
     create function auth.role() returns text language sql stable as $$ select 'authenticated'::text $$;
     grant usage on schema auth, public to anon, authenticated, service_role;
-    alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
     create publication supabase_realtime;
     create schema net; create table net.sent (url text);
     create function net.http_post(url text, headers jsonb, body jsonb) returns bigint language sql as $$ insert into net.sent values (url) returning 1::bigint $$;
@@ -135,6 +134,9 @@ await check("the kit's database builds from nothing, for this clinic's branches,
   await pg.exec("reset role");
   const open = await q(`select c.relname from pg_class c join pg_namespace s on s.oid = c.relnamespace where s.nspname = 'public' and c.relkind = 'r' and not c.relrowsecurity`);
   assert.deepEqual(open, [], "every table is locked");
+  const seen = async (role) => (await q(`select c.relname from pg_class c join pg_namespace s on s.oid = c.relnamespace where s.nspname = 'public' and c.relkind = 'r' and not has_table_privilege('${role}', c.oid, 'select')`)).map((r) => r.relname);
+  assert.deepEqual(await seen("service_role"), [], "the CRM's server reaches every table");
+  assert((await seen("authenticated")).includes("cms_pipeline_booking_receipts"), "what the schema takes away stays away");
 });
 await check("the settings page for a new clinic exists", () => assert(readFileSync(new URL("../docs/NEW_BRAND.md", import.meta.url), "utf8").includes("new-brand.mjs")));
 console.log(`All ${n} brand checks passed.`);

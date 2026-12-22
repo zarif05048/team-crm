@@ -35,6 +35,14 @@ alter table public.marketing_opt_out enable row level security;
 insert into storage.buckets (id, name, public) values ('bot-updates', 'bot-updates', false) on conflict (id) do nothing;
 `;
 
+/* New Supabase projects no longer let the API see tables made later unless a box
+   was ticked. The CRM needs it (every table has its own access rules), so the
+   file switches it on itself, first: what the schema takes away later stays away. */
+const API_ACCESS = `alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
+alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;
+alter default privileges in schema public grant all on functions to anon, authenticated, service_role;
+`;
+
 /** The whole database for this clinic: the base schema, then every migration in
  *  order, with the clinic's own branches, address and push secret in it. */
 export function setupSql(brand, crm, pushSecret) {
@@ -50,7 +58,7 @@ export function setupSql(brand, crm, pushSecret) {
     .replaceAll("'all', 'whatsapp', 'dungun', 'paka', 'marketing', 'webchat'", list([...new Set(["all", "whatsapp", "marketing", "webchat", ...brand.clinics.flatMap((c) => [c.key, c.branch.toLowerCase()])])]));
   const left = out.split("\n").filter((l) => /hijraa|dungun|paka|team-crm-one|__[A-Z_]+__/i.test(l.replace(/--.*$/, "")));
   if (left.length) throw new Error(`Klinik Hijraa is still named in the database file:\n${left.slice(0, 5).join("\n")}`);
-  return `-- ${brand.name} (${brand.code}): the whole CRM database. Run ONCE, in a NEW Supabase project.\n${out}\n`;
+  return `-- ${brand.name} (${brand.code}): the whole CRM database. Run ONCE, in a NEW Supabase project.\n${API_ACCESS}\n${out}\n`;
 }
 
 export function kit(settings) {
