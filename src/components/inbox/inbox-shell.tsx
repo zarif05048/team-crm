@@ -8,21 +8,20 @@ import { ConversationList } from "@/components/inbox/conversation-list";
 import { MessageResults } from "@/components/inbox/message-results";
 import { useInboxSearch } from "@/components/inbox/use-inbox-search";
 import { lineLabel } from "@/components/ui/line-badge";
+import { BRAND } from "@/lib/brand";
 import type { ConversationListRow } from "@/lib/data/conversations";
 
 /* The owner's six choices, in this order (13 Nov 2026). A choice gathers every
    line it names: "Facebook Dungun" is the page's Messenger AND its post
    comments. Each is matched on the line's badge label (line-badge.tsx). */
 const GROUPS = [
-  { key: "wa-dungun", label: "WhatsApp Dungun", match: (l: string) => l === "WhatsApp · Dungun" },
-  { key: "wa-paka", label: "WhatsApp Paka", match: (l: string) => l === "WhatsApp · Paka" },
-  { key: "gr-dungun", label: "Google Review Dungun", match: (l: string) => l === "Review · Dungun" },
-  { key: "gr-paka", label: "Google Review Paka", match: (l: string) => l === "Review · Paka" },
-  { key: "fb-dungun", label: "Facebook Dungun", match: (l: string) => /^(Facebook|FB Comment) · Dungun$/.test(l) },
-  { key: "fb-paka", label: "Facebook Paka", match: (l: string) => /^(Facebook|FB Comment) · Paka$/.test(l) },
-  { key: "ig-dungun", label: "Instagram Dungun", match: (l: string) => /^(Instagram|IG Comment) · Dungun$/.test(l) },
-  { key: "ig-paka", label: "Instagram Paka", match: (l: string) => /^(Instagram|IG Comment) · Paka$/.test(l) },
-] as const;
+  { key: "wa", label: "WhatsApp", lines: ["WhatsApp"] },
+  { key: "gr", label: "Google Review", lines: ["Review"] },
+  { key: "fb", label: "Facebook", lines: ["Facebook", "FB Comment"] },
+  { key: "ig", label: "Instagram", lines: ["Instagram", "IG Comment"] },
+].flatMap((g) => BRAND.clinics.map((c) => ({
+  key: `${g.key}-${c.key}`, label: `${g.label} ${c.branch}`, match: (l: string) => g.lines.some((n) => l === `${n} · ${c.branch}`),
+})));
 const groupOf = (label: string) => GROUPS.find((g) => g.match(label))?.key ?? null;
 import { ResizableSplit } from "@/components/resizable-split";
 

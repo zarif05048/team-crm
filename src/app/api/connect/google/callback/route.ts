@@ -1,3 +1,4 @@
+import { branchesText } from "@/lib/brand";
 import { after } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { adminId, backToSettings, callbackUrl } from "@/lib/social/connect";
@@ -27,7 +28,7 @@ export async function GET(request: Request) {
 
   try {
     const t = await googleTokensFromCode(code, callbackUrl("google"));
-    if (!t.refreshToken) return backToSettings("error", "Google gave no renewal token. Remove \"Hijraa CRM\" from the Google account's third-party access, then connect again.");
+    if (!t.refreshToken) return backToSettings("error", "Google gave no renewal token. Remove this CRM from the Google account's third-party access, then connect again.");
     const locations = await listGoogleLocations(t.accessToken);
     if (!locations.length) return backToSettings("error", "That Google account manages no Business Profile. Sign in with the account that manages the clinic's profile.");
     const admin = createAdminClient();
@@ -51,7 +52,7 @@ export async function GET(request: Request) {
     }
     const parts = [
       connected.length ? `Connected: ${connected.join(", ")}. Recent reviews are coming into the inbox.` : "",
-      skipped.length ? `Left alone (name has neither Dungun nor Paka): ${skipped.join(", ")}.` : "",
+      skipped.length ? `Left alone (name does not say ${branchesText("or")}): ${skipped.join(", ")}.` : "",
     ].filter(Boolean).join(" ");
     return backToSettings(connected.length ? "ok" : "error", parts || "No profile was connected.");
   } catch (e) {

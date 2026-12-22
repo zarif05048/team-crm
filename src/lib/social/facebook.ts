@@ -1,5 +1,7 @@
 // Facebook pages: Messenger send, the connect (Facebook Login) exchange, and
 // the webhook subscriptions. Graph API, the same Meta app as the WhatsApp line.
+import { BRAND } from "../brand";
+
 const GRAPH = "https://graph.facebook.com";
 const version = () => process.env.WHATSAPP_API_VERSION || "v21.0";
 
@@ -9,12 +11,12 @@ const version = () => process.env.WHATSAPP_API_VERSION || "v21.0";
    move to the new app once its secret, FB_APP_SECRET, is on the server (and
    the pages are reconnected); until then the old app carries on as before.
    App and configuration ids are identifiers, not secrets. */
-const WHATSAPP_APP_ID = () => process.env.META_APP_ID || "1013631327812903";
+const WHATSAPP_APP_ID = () => process.env.META_APP_ID || (BRAND.home ? "1013631327812903" : "");
 const PAGES_APP = { id: "1495824135726475", loginConfig: "4841726776106155" };
 const pagesAppReady = () => !!process.env.FB_APP_SECRET;
 
 /** The Meta app the Facebook pages are connected through. */
-export const metaAppId = () => (pagesAppReady() ? process.env.FB_APP_ID || PAGES_APP.id : WHATSAPP_APP_ID());
+export const metaAppId = () => (pagesAppReady() ? process.env.FB_APP_ID || (BRAND.home ? PAGES_APP.id : "") : WHATSAPP_APP_ID());
 /** Both apps: an echo either of them sent is this CRM's own send. */
 export const ownAppIds = () => [...new Set([metaAppId(), WHATSAPP_APP_ID()])];
 function appSecret(): string {
@@ -38,7 +40,7 @@ export const FB_SCOPES = [
    Configurations), a user access token with exactly FB_SCOPES. An identifier,
    not a secret. Without it Facebook asked only for a name and a picture. */
 export const fbLoginConfigId = () =>
-  pagesAppReady() ? process.env.FB_APP_LOGIN_CONFIG_ID || PAGES_APP.loginConfig : process.env.FB_LOGIN_CONFIG_ID || "2210627403187183";
+  pagesAppReady() ? process.env.FB_APP_LOGIN_CONFIG_ID || (BRAND.home ? PAGES_APP.loginConfig : "") : process.env.FB_LOGIN_CONFIG_ID || (BRAND.home ? "2210627403187183" : "");
 /** Messenger, and "feed" — which carries the comments under the page's posts. */
 const PAGE_FIELDS = "messages,messaging_postbacks,message_echoes,feed";
 /** Instagram webhooks: comments under posts/reels and Instagram DMs. */

@@ -1,6 +1,7 @@
 // Offline check of src/lib/ai/model.ts — the CRM bot's OpenRouter adapter.
 //   node --experimental-strip-types scripts/test-openrouter-adapter.mjs
 // A fake OpenRouter answers; nothing leaves this machine.
+import { registerHooks } from "node:module";
 import assert from "node:assert/strict";
 
 process.env.OPENROUTER_API_KEY = "test-key-not-real";
@@ -12,6 +13,8 @@ globalThis.fetch = async (url, init) => {
   const r = replies.shift();
   return { ok: true, status: 200, json: async () => r };
 };
+// the app's imports carry no ".ts"; Node wants one
+registerHooks({ resolve: (id, ctx, next) => next(/\/src\/lib\//.test(ctx.parentURL ?? "") && !/node_modules/.test(ctx.parentURL) && /^\.\.?\//.test(id) && !/\.[a-z]+$/.test(id) ? `${id}.ts` : id, ctx) });
 const { createMessage, aiConfigured } = await import("../src/lib/ai/model.ts");
 
 let n = 0;

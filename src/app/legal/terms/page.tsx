@@ -1,17 +1,18 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { CONTACT, LegalPage } from "../legal-page";
+import { BRAND, branchesText } from "@/lib/brand";
+import { CONTACT, LEGAL_NAME, LegalPage } from "../legal-page";
 
 export const metadata: Metadata = {
-  title: "Terms of Service — Klinik Hijraa",
-  description: "Terms for messaging Klinik Hijraa on WhatsApp, Facebook, TikTok and web chat.",
+  title: "Terms of Service — " + BRAND.name,
+  description: `Terms for messaging ${BRAND.name} on WhatsApp, Facebook, TikTok and web chat.`,
 };
 
 export default function TermsPage() {
   return (
     <LegalPage title="Terms of Service" updated="12 November 2026">
       <p>
-        These terms apply when you message Klinik Hijraa 24 Jam (Dungun and Paka) through our WhatsApp line, our Facebook
+        These terms apply when you message {LEGAL_NAME} ({branchesText("and")}) through our WhatsApp line, our Facebook
         pages, our TikTok account or the chat page on our websites.
       </p>
 

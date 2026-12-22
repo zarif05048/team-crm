@@ -22,6 +22,9 @@ const bot=load('src/lib/ai/bot.ts',name=>{
   if(name==='@/lib/minor-surgery')return minorSurgery;
   if(name==='@anthropic-ai/sdk')return{default:class{}};
   if(name==='@/lib/sheets/tca')return tca;
+  if(name==='@/lib/brand')return{BRAND:{home:true,bot:'',clinics:[]},publicBase:()=>''};
+  if(name==='@/lib/brand-check')return{brandProblem:()=>null};
+  if(name==='./brand-prompt')return{};
   if(name==='./knowledge')return{BOT_SYSTEM_PROMPT:'synthetic'};
   if(name==='./peka-b40')return{isPekaB40Enquiry:()=>false};
   if(name==='@/lib/webchat')return{webClinicOf:()=>null};

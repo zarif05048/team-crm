@@ -56,9 +56,9 @@ self.addEventListener("push", (event) => {
   try {
     data = event.data ? event.data.json() : {};
   } catch {
-    data = { title: "Klinik Hijraa CRM", body: event.data ? event.data.text() : "" };
+    data = { title: "Marketing CRM", body: event.data ? event.data.text() : "" };
   }
-  const title = data.title || "Klinik Hijraa CRM";
+  const title = data.title || "Marketing CRM";
   event.waitUntil(
     self.registration.showNotification(title, {
       body: data.body || "",

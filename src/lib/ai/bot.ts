@@ -19,6 +19,9 @@ import { sendText, sendImage } from "@/lib/whatsapp/send";
 import { sendSocial } from "@/lib/social/send";
 import { addToTcaList, malaysiaToday } from "@/lib/sheets/tca";
 import { BOT_SYSTEM_PROMPT } from "./knowledge";
+import { brandPrompt, brandTools } from "./brand-prompt";
+import { BRAND, publicBase } from "@/lib/brand";
+import { brandProblem } from "@/lib/brand-check";
 import { pricingSection, lookupMedication } from "./pricing";
 import { botRulesSection, houseCallBlocked, HOUSE_CALL_REFUSAL } from "./bot-rules";
 import { scopedRosterText, guardDutyReply } from "./roster";
@@ -83,8 +86,6 @@ const LEAFLETS: Record<string, { file: string; caption: string }> = {
   },
 };
 
-const LEAFLET_BASE =
-  process.env.PUBLIC_BASE_URL ?? "https://team-crm-one.vercel.app";
 
 /** The clinic a thread's line belongs to, when the line itself says so: the
  *  web chat pages and the Facebook / TikTok lines do; the WhatsApp line serves both. */
@@ -308,6 +309,11 @@ const TOOLS: Anthropic.Tool[] = [
   },
 ];
 
+/** What this clinic's bot is told and may do: Klinik Hijraa's own, or the
+ *  general one with the clinic's own facts (brand-prompt.ts). */
+export const systemPromptFor = () => (BRAND.home ? BOT_SYSTEM_PROMPT : brandPrompt());
+export const botTools = () => (BRAND.home ? TOOLS : brandTools(TOOLS));
+
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** An inbound sticker, as the webhook stores it — see extractContent in
@@ -324,6 +330,12 @@ export async function runBotReply(trigger: BotTrigger): Promise<void> {
   try {
     if (!aiConfigured()) {
       console.log("[bot] no AI key (OPENROUTER_API_KEY / ANTHROPIC_API_KEY) — bot disabled");
+      return;
+    }
+
+    const problem = brandProblem();
+    if (problem) {
+      console.error(`[bot] silent — this CRM is not set up yet: ${problem}`);
       return;
     }
 
@@ -511,7 +523,7 @@ export async function runBotReply(trigger: BotTrigger): Promise<void> {
       if (stars === null || stars < REVIEW_AUTO_REPLY_MIN_STARS) {
         await supabase.from("notes").insert({
           conversation_id: trigger.conversationId, author_id: null, mentions: [],
-          body: `💡 Suggested reply from Hana — NOT posted (${stars ?? "?"}★ reviews wait for a person). Check it, then send it from the reply box; it goes up publicly under the review:\n\n${replyText}`,
+          body: `💡 Suggested reply from ${BRAND.bot || "the bot"} — NOT posted (${stars ?? "?"}★ reviews wait for a person). Check it, then send it from the reply box; it goes up publicly under the review:\n\n${replyText}`,
         });
         console.log(`[bot] review draft for ${trigger.conversationId} (${stars ?? "?"}★) left as a note`);
         return;
@@ -608,7 +620,7 @@ async function converse(
     .map((m) => m.content as string);
   // The owner's live rules from the CRM (bot-rules.ts), LAST so they win.
   const rules = await botRulesSection(supabase, lineBranch(sendCtx.phoneNumberId));
-  const systemText = BOT_SYSTEM_PROMPT + (prices ? `
+  const systemText = systemPromptFor() + (prices ? `
 
 ${prices}` : "") + (rules ? `
 
@@ -631,7 +643,7 @@ ${rules}` : "");
         // prompt stays cacheable, only this short line changes daily.
         { type: "text", text: [todayNote(), context.note, channelNote].filter(Boolean).join("\n\n") },
       ],
-      tools: TOOLS,
+      tools: botTools(),
       tool_choice: round === MAX_TOOL_ROUNDS ? { type: "none" } : { type: "auto" },
       messages,
     });
@@ -756,6 +768,8 @@ async function executeTool(
   try {
     const input = tool.input as Record<string, string | undefined>;
     console.log(`[bot] tool ${tool.name}:`, JSON.stringify(input));
+    // a tool this clinic does not have (posters, the sunat form, the surgery list)
+    if (!botTools().some((t) => t.name === tool.name)) return `Unknown tool: ${tool.name}`;
     if (tool.name === "check_doctor_roster") {
       const roster = await scopedRosterText(patientTexts);
       return roster
@@ -778,7 +792,7 @@ async function executeTool(
       if (input.leaflet === "sunat_promo" && (await sunatFull())) {
         return `The sunat poster was NOT sent. ${SUNAT_FULL} You may still give the price if asked (clamp or laser, same price).`;
       }
-      const url = `${LEAFLET_BASE}/leaflets/${leaflet.file}`;
+      const url = `${publicBase()}/leaflets/${leaflet.file}`;
       const result = await sendImage(
         sendCtx.phoneNumberId,
         sendCtx.waId,
@@ -879,7 +893,7 @@ async function executeTool(
     return `Unknown tool: ${tool.name}`;
   } catch (err) {
     console.error("[bot] tool execution failed:", err);
-    return "Tool failed — apologise and direct the patient to call 013-9237548.";
+    return `Tool failed — apologise and direct the patient to call ${(BRAND.clinics[0]?.whatsapp ?? "the clinic").replace(/ /g, "")}.`;
   }
 }
 

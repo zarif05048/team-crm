@@ -1,3 +1,4 @@
+import { BRAND, clinicIn } from "@/lib/brand";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ChevronLeft } from "lucide-react";
@@ -140,13 +141,7 @@ export default async function ThreadPage({
           )}
           members={members}
           patientName={name}
-          defaultBranch={
-            conversation.whatsapp_number.display_name
-              ?.toLowerCase()
-              .includes("paka")
-              ? "PAKA"
-              : "DUNGUN"
-          }
+          defaultBranch={(clinicIn(conversation.whatsapp_number.display_name) ?? BRAND.clinics[0])?.branch.toUpperCase() ?? ""}
         />
 
         <TagBar

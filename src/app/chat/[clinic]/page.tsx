@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { notFound } from "next/navigation";
 import { WEB_CLINICS, isWebClinic } from "@/lib/webchat";
+import { BRAND } from "@/lib/brand";
 import { WebChat } from "./web-chat";
 
 // The public Google web chat page — one per clinic, no login (lib/webchat.ts).
@@ -13,10 +14,10 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const c = WEB_CLINICS[clinic];
   return {
     title: c.clinic,
-    description: `Chat dengan ${c.clinic} — balasan segera, 24 jam.`,
+    description: `Chat dengan ${c.clinic} — balasan segera${BRAND.home ? ", 24 jam" : ""}.`,
     manifest: `/api/webchat/${clinic}/manifest`,
     icons: { icon: "/chat/favicon-64.png", apple: "/chat/apple-touch-icon.png" },
-    appleWebApp: { capable: true, statusBarStyle: "default", title: `Hijraa ${c.branch}` },
+    appleWebApp: { capable: true, statusBarStyle: "default", title: `${BRAND.home ? "Hijraa" : BRAND.name} ${c.branch}` },
     robots: { index: false },
   };
 }

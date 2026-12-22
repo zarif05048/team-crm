@@ -1,3 +1,4 @@
+import { branchesText } from "@/lib/brand";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { adminId, backToSettings, callbackUrl, webhookUrl } from "@/lib/social/connect";
 import { ensureInstagramWebhook, ensurePageWebhook, facebookPagesFromCode, fetchLinkedInstagram, subscribePage } from "@/lib/social/facebook";
@@ -68,7 +69,7 @@ export async function GET(request: Request) {
     }
     const parts = [
       connected.length ? `Connected: ${connected.join(", ")}.` : "",
-      skipped.length ? `Left alone (name has neither Dungun nor Paka): ${skipped.join(", ")}.` : "",
+      skipped.length ? `Left alone (name does not say ${branchesText("or")}): ${skipped.join(", ")}.` : "",
       failed.length ? `Failed — ${failed.join("; ")}.` : "",
     ].filter(Boolean).join(" ");
     return backToSettings(connected.length ? "ok" : "error", parts || "No page was connected.");

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { BRAND } from "@/lib/brand";
 import { WEB_CLINICS, isWebClinic } from "@/lib/webchat";
 
 // "Add to Home screen" from a clinic's chat page gives the patient a chat icon
@@ -12,7 +13,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ clinic:
     {
       id: `/chat/${clinic}`,
       name: c.clinic,
-      short_name: `Hijraa ${c.branch}`,
+      short_name: `${BRAND.home ? "Hijraa" : BRAND.name} ${c.branch}`,
       start_url: `/chat/${clinic}`,
       scope: `/chat/${clinic}`,
       display: "standalone",

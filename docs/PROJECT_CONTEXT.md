@@ -377,6 +377,12 @@ their own bots", reached from the CMS (Admin -> Operation -> Marketing -> CRM).
 - That session lasts 24 h (`crm_cms_day` cookie, checked in `proxy.ts`), so a
   person who loses the CMS loses the CRM within a day.
 - No public sign-up: admins add members in Settings, or the CMS sends them.
+- **Whose CRM it is**: `src/lib/brand.ts` (from `NEXT_PUBLIC_CRM_BRAND`; unset
+  means Klinik Hijraa). No screen or message may name Hijraa, Dungun, Paka or
+  Hana directly: read `BRAND`. `ai/knowledge.ts` is Klinik Hijraa's only;
+  another clinic's bot reads `ai/brand-prompt.ts`. When the settings, the CMS
+  key and the database disagree the bot stays silent (`lib/brand-check.ts`).
+  New clinic: `docs/NEW_BRAND.md`. Test: `scripts/test-brand.mjs`.
 - Test: `scripts/test-cms-pass.mjs` (in the ship checks).
 
 ## Bot provider: OpenRouter (2026-10-27)

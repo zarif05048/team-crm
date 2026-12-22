@@ -1,3 +1,4 @@
+import { BRAND } from "@/lib/brand";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -19,7 +20,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
  */
 
 /** Accounts allowed to run a job by hand. Comma-separated, override in env. */
-const OWNER_EMAILS = (process.env.CRON_OWNER_EMAILS ?? "zarif_05048@yahoo.com")
+const OWNER_EMAILS = (process.env.CRON_OWNER_EMAILS ?? (BRAND.home ? "zarif_05048@yahoo.com" : ""))
   .split(",")
   .map((e) => e.trim().toLowerCase())
   .filter(Boolean);

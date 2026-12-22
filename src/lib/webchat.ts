@@ -19,24 +19,26 @@
 // it can read that one conversation and nothing else.
 
 import { createAdminClient } from "@/lib/supabase/admin";
+import { BRAND } from "@/lib/brand";
 
 type Admin = ReturnType<typeof createAdminClient>;
 
 export const WEB_PREFIX = "web:";
 
-export const WEB_CLINICS = {
-  // site: where the chat page's back arrow leads when there is no page to go back to
-  dungun: { phoneNumberId: "web:dungun", displayName: "Google Chat · Dungun", clinic: "Klinik Hijraa 24 Jam Dungun", branch: "Dungun", site: "https://hijraadungun.github.io/" },
-  paka: { phoneNumberId: "web:paka", displayName: "Google Chat · Paka", clinic: "Klinik Hijraa 24 Jam Paka", branch: "Paka", site: "https://hijraapaka.github.io/" },
-} as const;
-export type WebClinic = keyof typeof WEB_CLINICS;
+interface WebLine { phoneNumberId: string; displayName: string; clinic: string; branch: string; site: string }
+/** One page per clinic of lib/brand.ts.
+ *  site: where the chat page's back arrow leads when there is no page to go back to */
+export const WEB_CLINICS: Record<string, WebLine> = Object.fromEntries(BRAND.clinics.map((c) => [c.key, {
+  phoneNumberId: `${WEB_PREFIX}${c.key}`, displayName: `Google Chat · ${c.branch}`, clinic: c.clinic, branch: c.branch, site: c.site,
+}]));
+export type WebClinic = string;
 
-export const isWebClinic = (s: string): s is WebClinic => s in WEB_CLINICS;
+export const isWebClinic = (s: string): s is WebClinic => Object.hasOwn(WEB_CLINICS, s);
 /** A web-chat line (the clinic's page) or a web visitor (contact wa_id). */
 export const isWeb = (id: string | null | undefined) => !!id && id.startsWith(WEB_PREFIX);
 
 /** Which clinic a web line belongs to, from its phone_number_id. */
-export function webClinicOf(phoneNumberId: string | null | undefined): (typeof WEB_CLINICS)[WebClinic] | null {
+export function webClinicOf(phoneNumberId: string | null | undefined): WebLine | null {
   const key = (phoneNumberId ?? "").slice(WEB_PREFIX.length);
   return isWeb(phoneNumberId) && isWebClinic(key) ? WEB_CLINICS[key] : null;
 }

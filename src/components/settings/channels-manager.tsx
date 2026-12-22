@@ -1,5 +1,6 @@
 "use client";
 
+import { BRAND, branchesText, clinicOf } from "@/lib/brand";
 import { useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, CheckCircle2, MessagesSquare, Unplug } from "lucide-react";
@@ -12,7 +13,8 @@ import { disconnectChannel } from "@/app/(app)/settings/actions";
 export interface ChannelRow {
   id: string;
   provider: "facebook" | "instagram" | "tiktok" | "google";
-  clinic: "dungun" | "paka";
+  /** the clinic's key in lib/brand.ts */
+  clinic: string;
   name: string | null;
   status: "active" | "reauth";
   last_error: string | null;
@@ -20,7 +22,6 @@ export interface ChannelRow {
 }
 
 const LABEL = { facebook: "Facebook", instagram: "Instagram", tiktok: "TikTok", google: "Google reviews" } as const;
-const BRANCH = { dungun: "Dungun", paka: "Paka" } as const;
 const linkBtn =
   "inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-surface px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50";
 
@@ -35,7 +36,7 @@ export function ChannelsManager({ channels, tiktokReady, googleReady, notice }: 
   const router = useRouter();
   const [pending, start] = useTransition();
   const disconnect = (c: ChannelRow) => {
-    if (!window.confirm(`Disconnect ${LABEL[c.provider]} ${c.name ?? ""} (${BRANCH[c.clinic]})? Its new messages will stop coming into the inbox. The chats already here stay.`)) return;
+    if (!window.confirm(`Disconnect ${LABEL[c.provider]} ${c.name ?? ""} (${(clinicOf(c.clinic)?.branch ?? c.clinic)})? Its new messages will stop coming into the inbox. The chats already here stay.`)) return;
     start(async () => {
       const r = await disconnectChannel(c.id);
       if (!r.ok) window.alert(r.error);
@@ -68,7 +69,7 @@ export function ChannelsManager({ channels, tiktokReady, googleReady, notice }: 
         {channels.map((c) => (
           <li key={c.id} className="flex items-center gap-3 px-4 py-3">
             <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-medium text-slate-800">{LABEL[c.provider]} · {BRANCH[c.clinic]}</p>
+              <p className="truncate text-sm font-medium text-slate-800">{LABEL[c.provider]} · {(clinicOf(c.clinic)?.branch ?? c.clinic)}</p>
               <p className="truncate text-xs text-slate-400">{c.name ?? "—"}</p>
               {c.last_error && <p className="mt-0.5 text-xs text-amber-700">{c.last_error}</p>}
             </div>
@@ -93,20 +94,21 @@ export function ChannelsManager({ channels, tiktokReady, googleReady, notice }: 
           : <span className="text-xs text-slate-400">Google reviews: waiting for the sign-in key (GOOGLE_BP_CLIENT_ID / GOOGLE_BP_CLIENT_SECRET on the server).</span>}
         {tiktokReady ? (
           <>
-            <a href="/api/connect/tiktok/start?clinic=dungun" className={linkBtn}>Connect TikTok · Dungun</a>
-            <a href="/api/connect/tiktok/start?clinic=paka" className={linkBtn}>Connect TikTok · Paka</a>
+            {BRAND.clinics.map((c) => (
+              <a key={c.key} href={`/api/connect/tiktok/start?clinic=${c.key}`} className={linkBtn}>Connect TikTok · {c.branch}</a>
+            ))}
           </>
         ) : (
           <span className="text-xs text-slate-400">TikTok: waiting for the TikTok app&apos;s key (TIKTOK_APP_ID / TIKTOK_APP_SECRET on the server).</span>
         )}
       </div>
       <p className="px-4 pb-3 text-[11px] leading-relaxed text-slate-400">
-        Facebook pages are matched to a clinic by their name (Dungun / Paka); each brings its Messenger messages, its post comments (&quot;FB
+        Facebook pages are matched to a clinic by their name ({branchesText("/")}); each brings its Messenger messages, its post comments (&quot;FB
         Comments&quot;), and any linked Instagram Professional account&apos;s DMs and post/reel comments (&quot;IG Comments&quot;). Replies are possible
         for 24 hours after a person&apos;s last message on Facebook/Instagram and 48 hours on TikTok; a comment gets one private message within
         7 days, or a public reply any time. Connect again after the CRM adds a feature, so the page grants it. Google reviews: sign in with the
         Google account that manages the clinic&apos;s Business Profile; new reviews arrive within about 10 minutes, and a reply is posted publicly
-        under the review (sending again replaces it). Hana thanks 4–5★ reviews herself and only drafts a reply for 1–3★ ones, as an internal
+        under the review (sending again replaces it). {BRAND.bot || "The bot"} thanks 4–5★ reviews and only drafts a reply for 1–3★ ones, as an internal
         note for staff to check.
       </p>
     </section>

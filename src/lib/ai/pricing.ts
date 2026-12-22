@@ -12,6 +12,8 @@
 // Off entirely when CMS_URL / CMS_REMINDER_TOKEN are not set: the prompt then
 // carries only the hand-written estimates in knowledge.ts, exactly as before.
 
+import { BRAND } from "../brand";
+
 export interface PricedService {
   name: string;
   category: string;
@@ -120,8 +122,10 @@ export function buildPricingSection(p: PricingList): string {
   lines.push("- Sentiasa tambah bahawa harga sebenar disahkan di klinik — ia bergantung pada penilaian doktor (saiz/kerumitan kes).");
   lines.push("- Sebut ia kadar cash/self-pay; pesakit panel/insurans ikut kadar panel masing-masing.");
   lines.push("- Item bertanda \"(ikut kes)\" tiada harga tetap — doktor tentukan selepas pemeriksaan; jangan teka angka.");
-  lines.push("- Harga di sini MENGATASI senarai anggaran lama di atas bila kedua-duanya ada. Jika sesuatu tiada di sini, guna anggaran lama (sebagai anggaran) atau serahkan kepada staf.");
-  lines.push("- Yuran konsultasi doktor dan pakej rasmi (checkup, program berat badan, khatan, house call) KEKAL harga tepat seperti bahagian lain — itu harga yang klinik sendiri iklankan.");
+  if (!BRAND.home) lines.push("- Jika sesuatu tiada di sini, jangan teka — serahkan kepada staf.");
+  else lines.push("- Harga di sini MENGATASI senarai anggaran lama di atas bila kedua-duanya ada. Jika sesuatu tiada di sini, guna anggaran lama (sebagai anggaran) atau serahkan kepada staf.");
+  if (!BRAND.home) lines.push("- Yuran konsultasi doktor di bawah ialah harga tepat.");
+  else lines.push("- Yuran konsultasi doktor dan pakej rasmi (checkup, program berat badan, khatan, house call) KEKAL harga tepat seperti bahagian lain — itu harga yang klinik sendiri iklankan.");
   lines.push("- UBAT: JANGAN SEBUT HARGA UBAT LANGSUNG — bukan angka, bukan julat, bukan \"lebih kurang\". Senarai ubat TIDAK ada di sini. Bila pesakit tanya tentang ubat tertentu (ada tak / berapa harga), guna alat lookup_medication dahulu; jangan kata klinik tiada ubat itu tanpa mencari.");
   if (p.consult?.ranges?.length) {
     lines.push("");
@@ -186,7 +190,7 @@ export async function lookupMedication(query: string): Promise<string> {
   if (!hits.length) return `No item matching "${query}" in the clinic's medication list. If it is a test, scan or procedure named in your clinic facts or the live service list (e.g. HPV DNA, pap smear, ECG, X-ray), the clinic DOES do it — answer from those facts. For a medicine, retry once with the generic or English name; if still nothing, do not say the clinic has none — say staff will check and reply here.`;
   return (
     "Matching items — the clinic carries these (this is the catalogue: NO stock level and NO panel coverage — for those, say staff will confirm).\n" +
-    "NO PRICES: never quote or estimate what a medicine costs. If the patient asked about cost, say staff will confirm the price here, and they may walk in any time.\n" +
+    "NO PRICES: never quote or estimate what a medicine costs. If the patient asked about cost, say staff will confirm the price here" + (BRAND.home ? ", and they may walk in any time" : "") + ".\n" +
     hits.map((h) => `- ${h}`).join("\n")
   );
 }

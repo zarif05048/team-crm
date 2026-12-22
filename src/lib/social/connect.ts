@@ -2,10 +2,10 @@
 // may start or finish connecting a Facebook page or TikTok account.
 import { NextResponse } from "next/server";
 import { getCurrentProfile } from "@/lib/data/team";
+import { publicBase } from "@/lib/brand";
 
-/** The address the providers send people back to — fixed, because each
- *  provider only accepts a redirect address registered with it. */
-export const publicBase = () => (process.env.PUBLIC_BASE_URL ?? "https://team-crm-one.vercel.app").replace(/\/+$/, "");
+// publicBase: the address the providers send people back to — fixed, because
+// each provider only accepts a redirect address registered with it.
 export const callbackUrl = (provider: "facebook" | "tiktok" | "google") => `${publicBase()}/api/connect/${provider}/callback`;
 export const webhookUrl = (provider: "facebook" | "tiktok") => `${publicBase()}/api/webhooks/${provider}`;
 

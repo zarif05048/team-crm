@@ -12,6 +12,7 @@
 // OpenRouter's OpenAI-style chat call and the answer back into Anthropic
 // blocks. Without it, the call goes to Anthropic as before.
 
+import { BRAND, publicBase } from "../brand";
 import Anthropic from "@anthropic-ai/sdk";
 
 type CreateParams = Anthropic.MessageCreateParamsNonStreaming;
@@ -112,8 +113,8 @@ async function openRouter(params: CreateParams): Promise<ModelReply> {
       headers: {
         Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`,
         "Content-Type": "application/json",
-        "HTTP-Referer": "https://team-crm-one.vercel.app",
-        "X-Title": "Klinik Hijraa CRM",
+        "HTTP-Referer": publicBase(),
+        "X-Title": `${BRAND.name} CRM`,
       },
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(50_000),

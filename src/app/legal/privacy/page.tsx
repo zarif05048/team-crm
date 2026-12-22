@@ -1,16 +1,17 @@
 import type { Metadata } from "next";
-import { CONTACT, LegalPage } from "../legal-page";
+import { BRAND, branchesText } from "@/lib/brand";
+import { CONTACT, LEGAL_NAME, LegalPage } from "../legal-page";
 
 export const metadata: Metadata = {
-  title: "Privacy Notice — Klinik Hijraa",
-  description: "How Klinik Hijraa handles messages sent to its WhatsApp, Facebook, TikTok and web chat.",
+  title: "Privacy Notice — " + BRAND.name,
+  description: `How ${BRAND.name} handles messages sent to its WhatsApp, Facebook, TikTok and web chat.`,
 };
 
 export default function PrivacyPage() {
   return (
     <LegalPage title="Privacy Notice" updated="12 November 2026">
       <p>
-        This notice explains what happens to the messages you send to Klinik Hijraa 24 Jam (Dungun and Paka) through our
+        This notice explains what happens to the messages you send to {LEGAL_NAME} ({branchesText("and")}) through our
         WhatsApp line, our Facebook pages, our TikTok account and the chat page on our websites. It is given in line with the
         Personal Data Protection Act 2010 (Malaysia).
       </p>
@@ -39,7 +40,7 @@ export default function PrivacyPage() {
 
       <h2>Who can see it</h2>
       <ul>
-        <li>Authorised Klinik Hijraa staff, through a password-protected system.</li>
+        <li>Authorised {BRAND.name} staff, through a password-protected system.</li>
         <li>
           The service providers that carry or store the messages for us: Meta (WhatsApp, Facebook Messenger), TikTok, our
           database and hosting providers, and the AI service that drafts automatic replies. They process the messages only to

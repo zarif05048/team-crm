@@ -3,6 +3,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import { PwaRegister } from "@/components/pwa-register";
 import { ThemeController } from "@/components/theme-controls";
 import { THEME_BOOTSTRAP } from "@/lib/theme";
+import { BRAND } from "@/lib/brand";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -18,6 +19,10 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: "Marketing CRM",
   description: "Shared WhatsApp inbox & lead pipeline for your team",
+  // Klinik Hijraa's icons are its own; another clinic shows its logo or none
+  icons: BRAND.home
+    ? { icon: [{ url: "/icons/favicon.ico", sizes: "any" }, { url: "/icons/favicon.png", type: "image/png" }], apple: "/icons/apple-touch-icon.png" }
+    : BRAND.logo ? { icon: BRAND.logo, apple: BRAND.logo } : undefined,
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",

@@ -1,5 +1,6 @@
 "use client";
 
+import { BrandLogo } from "@/components/brand-logo";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -35,15 +36,10 @@ export function Sidebar({ profile }: { profile: Profile }) {
         onThread ? "hidden lg:flex" : "flex",
       )}
     >
-      {/* Brand — the Hijraa logo on a white chip (its art needs a light bg) */}
+      {/* Brand — the clinic's logo on a white chip (its art needs a light bg) */}
       <div className="mb-8 px-1">
         <div className="flex items-center justify-center rounded-xl bg-white p-1.5 shadow-lg shadow-brand-950/30 lg:p-2.5">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src="/logo.png"
-            alt="Hijraa Clinic"
-            className="h-8 w-auto max-w-full object-contain lg:h-12"
-          />
+          <BrandLogo className="h-8 w-auto max-w-full object-contain lg:h-12" />
         </div>
         <p className="mt-2 hidden text-center text-[10px] font-semibold uppercase tracking-[0.2em] text-accent-400 lg:block">
           Marketing CRM

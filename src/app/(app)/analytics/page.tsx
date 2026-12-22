@@ -1,10 +1,11 @@
+import { BRAND } from "@/lib/brand";
 import { getWeightLossStats, type Bucket } from "@/lib/data/analytics";
 
 export const dynamic = "force-dynamic";
 
+const DOTS = ["bg-emerald-500", "bg-sky-500", "bg-amber-500", "bg-rose-500"];
 const LINE_DOT: Record<string, string> = {
-  Dungun: "bg-emerald-500",
-  Paka: "bg-sky-500",
+  ...Object.fromEntries(BRAND.clinics.map((c, i) => [c.branch, DOTS[i % DOTS.length]])),
   Marketing: "bg-violet-500",
 };
 
@@ -96,9 +97,9 @@ function PeriodTable({
 
 export default async function AnalyticsPage() {
   const stats = await getWeightLossStats();
-  // Always show the two branches even before either has an enquiry, so the
+  // Always show every branch even before either has an enquiry, so the
   // table shape doesn't change under staff as data arrives.
-  const lines = [...new Set(["Dungun", "Paka", ...stats.lines])];
+  const lines = [...new Set([...BRAND.clinics.map((c) => c.branch), ...stats.lines])];
 
   return (
     <div className="flex h-full flex-col overflow-y-auto">

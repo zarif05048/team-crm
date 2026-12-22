@@ -1,5 +1,6 @@
 "use client";
 
+import { BRAND } from "@/lib/brand";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Scissors, X } from "lucide-react";
@@ -101,8 +102,7 @@ export function TcaButton({
               <div className="grid grid-cols-2 gap-3">
                 <Field label="Branch (TEMPAT)">
                   <select name="branch" defaultValue={defaultBranch} className={inputClass}>
-                    <option value="DUNGUN">DUNGUN</option>
-                    <option value="PAKA">PAKA</option>
+                    {BRAND.clinics.map((c) => <option key={c.key}>{c.branch.toUpperCase()}</option>)}
                   </select>
                 </Field>
                 <Field label="Date (TARIKH TCA)">

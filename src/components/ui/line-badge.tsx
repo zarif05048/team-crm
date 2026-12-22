@@ -1,5 +1,6 @@
 import { Camera, Globe, Megaphone, MessageCircle, MessageSquareText, MessagesSquare, Music2, Phone, Star, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { BRAND, clinicIn } from "@/lib/brand";
 
 /**
  * Small chip naming which line a conversation lives on — the channel by
@@ -22,12 +23,13 @@ export const CHANNEL_TAG: Partial<Record<ChannelTone, string>> = {
   review: "google-review", fb: "facebook", fbc: "facebook-comment", ig: "instagram", igc: "instagram-comment", tt: "tiktok",
 };
 
-function classify(displayName: string | null | undefined): { label: string; tone: ChannelTone; paka: boolean } {
-  return { ...classifyTone(displayName), paka: /paka/i.test(displayName ?? "") && !/marketing/i.test(displayName ?? "") };
+function classify(displayName: string | null | undefined): { label: string; tone: ChannelTone; solid: boolean } {
+  const clinic = clinicIn(displayName);
+  return { ...classifyTone(displayName), solid: !!clinic && BRAND.clinics.indexOf(clinic) % 2 === 1 && !/marketing/i.test(displayName ?? "") };
 }
 function classifyTone(displayName: string | null | undefined): { label: string; tone: ChannelTone } {
   const dn = (displayName ?? "").toLowerCase();
-  const where = dn.includes("paka") ? "Paka" : dn.includes("dungun") ? "Dungun" : "";
+  const where = clinicIn(displayName)?.branch ?? "";
   const at = (s: string) => (where ? `${s} · ${where}` : s);
   // Order matters: names below contain each other ("Google Reviews" and
   // "Google Chat" both say Google; the marketing line names both branches).
@@ -58,16 +60,16 @@ export function LineBadge({
   displayName: string | null | undefined;
   className?: string;
 }) {
-  const { label, tone, paka } = classify(displayName);
+  const { label, tone, solid } = classify(displayName);
   const Icon = ICON[tone];
   return (
     <span
       className={cn(
         "chan-badge inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-semibold",
         `chan-${tone}`,
-        // Paka solid, Dungun outlined — the same channel colour, the branch told apart at a glance
+        // every second branch solid (Paka), the others outlined (Dungun) — the same channel colour, the branch told apart at a glance
         // (owner, 13 Nov 2026: "make dungun and paka in different font or bubble colour")
-        paka && "chan-solid font-bold",
+        solid && "chan-solid font-bold",
         className,
       )}
     >

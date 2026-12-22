@@ -3,6 +3,7 @@
 // is on duty now.
 // Only roster data is requested. No patient lookup or WhatsApp send occurs here.
 import { offShift } from "./doctor-shift-check";
+import { BRAND } from "../brand";
 interface Doctor { name: string; female?: boolean }
 interface BranchRoster {
   name: string;
@@ -109,7 +110,8 @@ const DOCTOR_WORD = /\b(doc|doktor|doctor|dr|dokter)\b/i;
 const DUTY_INTENT = /bertugas|on ?duty|jadual|syif|\bshift\b|\brota\b|\broster\b|\b(jaga|kerja|bekerja|ada|available|bila|bile|when|who|siapa|pukul|jam|waktu|masa|sekarang|skrg|now|today|tonight|tomorrow|esok|lusa|pagi|petang|ptg|malam|mlm|minggu|week)\b/i;
 const asksAboutDuty = (t: string) => /bertugas|on ?duty|syif|\bshift\b|\brota\b|\broster\b/i.test(t) || (DOCTOR_WORD.test(t) && DUTY_INTENT.test(t));
 const DUTY_CLAIM = /bertugas|on ?duty|syif|\bshift\b|\b(kerja|bekerja|jaga|available|ada di|pagi|petang|ptg|malam|mlm|tengah ?hari|morning|afternoon|evening|night|tonight|today|tomorrow|hari ini|esok|lusa|ahad|isnin|selasa|rabu|khamis|jumaat|sabtu|sunday|monday|tuesday|wednesday|thursday|friday|saturday|pukul)\b|\b\d{1,2}(:\d\d)?\s*(am|pm|pagi|petang|malam)\b|\b\d{1,2}\/\d{1,2}\b/i;
-const CLINIC_DOCTORS = ["ashbir", "zarif", "rafiq", "fatihah", "umairah", "ziad", "nadiah", "sakinah", "fizah", "hafizah"];
+// names a reply might carry although they are not on the rota at all
+const CLINIC_DOCTORS = !BRAND.home ? [] : ["ashbir", "zarif", "rafiq", "fatihah", "umairah", "ziad", "nadiah", "sakinah", "fizah", "hafizah"];
 const DAY_WORDS = [["ahad", "sunday"], ["isnin", "monday"], ["selasa", "tuesday"], ["rabu", "wednesday"], ["khamis", "thursday"], ["jumaat", "friday"], ["sabtu", "saturday"]];
 const TOMORROW_WORD = /\b(esok|esk|besok|bsk|tomorrow)\b/i;
 const LUSA_WORD = /\b(lusa|day after tomorrow)\b/i;

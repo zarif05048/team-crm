@@ -16,7 +16,7 @@ function load(name) {
   const js = ts.transpileModule(src, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText;
   const mod = { exports: {} };
   cache.set(name, mod);
-  const require = (id) => (id === "node:crypto" ? crypto : id.startsWith("./") ? load(id.slice(2)) : {});
+  const require = (id) => (id === "node:crypto" ? crypto : id.startsWith("./") ? load(id.slice(2)) : id === "../brand" ? load("../brand") : {});
   vm.runInNewContext(js, { module: mod, exports: mod.exports, require, process, Buffer, URL, console, Date, JSON, Math, Object, Number, String });
   return mod.exports;
 }

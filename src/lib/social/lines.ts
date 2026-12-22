@@ -14,6 +14,8 @@
 // The accounts' tokens are in channel_accounts (lib/social/accounts.ts), never
 // here and never in the browser.
 //
+import { BRAND, clinicIn, clinicOf, type Clinic } from "../brand";
+
 // This file is pure — no database, no network — so the screens, the bot and
 // the tests can all read it.
 
@@ -22,7 +24,8 @@ export type SocialProvider = "facebook" | "instagram" | "tiktok" | "google";
 /** A kind of inbox line: Messenger, Facebook comments, Instagram DM,
  *  Instagram comments (linked to the Facebook page), TikTok, or Google reviews. */
 export type SocialChannel = "facebook" | "fbcomments" | "instagram" | "igcomments" | "tiktok" | "greviews";
-export type SocialClinic = "dungun" | "paka";
+/** A clinic's key in lib/brand.ts: "dungun", "paka"… */
+export type SocialClinic = string;
 
 export const SOCIAL = {
   facebook: {
@@ -75,21 +78,20 @@ export const SOCIAL = {
 /* Each clinic's WhatsApp line — where Facebook and TikTok enquiries are sent
    on to (owner, 12 Nov 2026: "asked patient to communicate via whatsapp").
    The same numbers the bot's clinic facts give (ai/knowledge.ts). */
-export const CLINICS = {
-  dungun: { branch: "Dungun", clinic: "Klinik Hijraa 24 Jam Dungun", whatsapp: "013-923 7548", waLink: "https://wa.me/60139237548" },
-  paka: { branch: "Paka", clinic: "Klinik Hijraa 24 Jam Paka", whatsapp: "018-592 5343", waLink: "https://wa.me/60185925343" },
-} as const;
+export const CLINICS: Record<SocialClinic, Clinic> = Object.fromEntries(BRAND.clinics.map((c) => [c.key, c]));
+/** What the bot must not call itself where it does not introduce itself. */
+const NO_INTRO = `${BRAND.bot ? `no "Saya ${BRAND.bot}", ` : ""}no "pembantu AI", no assistant name`;
 
 /** The sentence every Facebook / TikTok reply is built to end on. */
 function whatsappInvite(clinic: SocialClinic): string {
   const c = CLINICS[clinic];
-  const other = CLINICS[clinic === "dungun" ? "paka" : "dungun"];
+  const others = BRAND.clinics.filter((o) => o.key !== clinic);
   return `End EVERY reply by inviting them to continue on WhatsApp with the ${c.branch} clinic for further questions or booking — WhatsApp ${c.whatsapp}, link ${c.waLink} (write the link as it is, so it can be tapped). ` +
-    `If they are asking about ${other.branch}, give ${other.branch}'s instead: WhatsApp ${other.whatsapp}, ${other.waLink}. ` +
+    others.map((o) => `If they are asking about ${o.branch}, give ${o.branch}'s instead: WhatsApp ${o.whatsapp}, ${o.waLink}. `).join("") +
     `Do not ask for their phone number here — they reach the clinic on WhatsApp themselves. `;
 }
 
-export const isSocialClinic = (s: unknown): s is SocialClinic => s === "dungun" || s === "paka";
+export const isSocialClinic = (s: unknown): s is SocialClinic => typeof s === "string" && !!clinicOf(s);
 
 /** Which channel an id (a line's phone_number_id, a contact's wa_id, a message id) belongs to. */
 export function providerOf(id: string | null | undefined): SocialChannel | null {
@@ -180,10 +182,7 @@ export function chunkText(text: string, max: number): string[] {
 
 /** Facebook pages are matched to a clinic by their name. */
 export function clinicFromName(name: string | null | undefined): SocialClinic | null {
-  const n = (name ?? "").toLowerCase();
-  if (n.includes("paka")) return "paka";
-  if (n.includes("dungun")) return "dungun";
-  return null;
+  return clinicIn(name)?.key ?? null;
 }
 
 /** A line for the bot's system prompt when the thread is Messenger or TikTok. */
@@ -197,7 +196,7 @@ export function socialChatNote(phoneNumberId: string | null | undefined): string
       `Their message shows the star rating (⭐, out of 5) and what they wrote (it may be empty: stars only). ` +
       `Write the clinic's ONE PUBLIC reply to it, shown under the review on Google Search and Maps for everyone to read. ` +
       `Write as the clinic team ("kami" / "we"), warm and personal, 1–3 short sentences, in the language of the review (Malay if it is empty or unclear). ` +
-      `Do NOT introduce yourself — no "Saya Hana", no "pembantu AI", no assistant name. No markdown, no lists, no hashtags, at most one emoji. ` +
+      `Do NOT introduce yourself — ${NO_INTRO}. No markdown, no lists, no hashtags, at most one emoji. ` +
       `PRIVACY — the reply is public: NEVER confirm or suggest that the reviewer is or was a patient, never mention any visit, treatment, diagnosis, test, medicine, result or date, never name a doctor or staff member, and never repeat their name, phone or IC — even if they wrote these themselves. Thank them for their feedback in general terms. Avoid words that assume they came: no "welcome back" / "kembali" / "lagi", no "your visit" / "kunjungan anda", no "your experience with us" / "pengalaman anda", no "pesakit" — say instead that the clinic is always here for the community ("sentiasa sedia membantu"). ` +
       `4–5 stars: thank them warmly; you may echo, in general words, what they praised (e.g. friendly team, short wait, clean clinic). No phone number or link. ` +
       `1–3 stars: thank them for the feedback, apologise that their experience fell short, say the team will look into it, and invite them to WhatsApp the ${c.branch} clinic so it can be put right: WhatsApp ${c.whatsapp}, ${c.waLink}. Never argue, never blame them, never deny what they say. ` +
@@ -214,7 +213,7 @@ export function socialChatNote(phoneNumberId: string | null | undefined): string
       `Your reply is sent to them as ONE PRIVATE ${dm} (${platform} allows only one per comment) AND the same words are posted PUBLICLY under their comment, for everyone reading the post. ` +
       `So write ONE short, complete message: answer what they asked (prices, opening hours, how to book). Assume the ${line.branch} branch unless they say otherwise. ` +
       whatsappInvite(line.clinic) +
-      `Do NOT introduce yourself — no "Saya Hana", no "pembantu AI", no assistant name — just answer. ` +
+      `Do NOT introduce yourself — ${NO_INTRO} — just answer. ` +
       `Write like a person at the clinic replying — warm, natural, conversational Malay (or the language they used), the way friendly staff text: short sentences, no bullet lists, no headings, no stiff or robotic phrasing, no "Sebagai pembantu AI". If someone sincerely asks whether they are talking to a bot or a person, answer honestly. ` +
       `Because it is public, keep it to what anyone may read: services, prices, hours, how to book. Never mention their health, symptoms, name, phone or IC, even if they wrote them. Do not send leaflets or several messages; no markdown; keep it well under ${SOCIAL[line.provider].maxText} characters.`
     );
@@ -226,7 +225,7 @@ export function socialChatNote(phoneNumberId: string | null | undefined): string
     `Their messages are already saved in the CRM and staff can reply in this same chat, but only within ${s.windowHours} hours of the person's last message. ` +
     `Staff can reply here only for a limited time, so answer what they asked, then send them on to WhatsApp for anything further — a booking, a follow-up, a question for the doctor. ` +
     whatsappInvite(line.clinic) +
-    `Do NOT introduce yourself — no "Saya Hana", no "pembantu AI", no assistant name — just answer. ` +
+    `Do NOT introduce yourself — ${NO_INTRO} — just answer. ` +
     `Write like a person at the clinic replying — warm, natural, conversational Malay (or the language they used), the way friendly staff text: short sentences, no bullet lists, no headings, no stiff or robotic phrasing, no "Sebagai pembantu AI". If someone sincerely asks whether they are talking to a bot or a person, answer honestly. ` +
     `Plain text only: no markdown tables, and keep each reply well under ${s.maxText} characters.`
   );
@@ -251,7 +250,8 @@ export function isEnquiryComment(text: string | null | undefined): boolean {
    introduction ("Saya Hana…", "Hana, pembantu AI…", "Saya pembantu AI…"), never
    the answer around it. */
 // a sentence ends at . ! ? a line break — or an emoji, which the bot often ends its introduction with
-const INTRO = /(^|[.!?\n]\s*)((hai|hi|helo|hello|salam|assalamualaikum)[^.!?\n\p{Extended_Pictographic}]{0,40}[,!.]?\s*)?(saya\s+(ialah\s+)?(hana|pembantu\s+ai)|ini\s+hana|hana\s*,?\s*(pembantu|ai\b)|i\s*'?\s*a?m\s+hana)[^.!?\n\p{Extended_Pictographic}]*[.!?\p{Extended_Pictographic}️]*\s*/giu;
+const NAME = BRAND.bot.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, "") || "pembantu ai";
+const INTRO = new RegExp(String.raw`(^|[.!?\n]\s*)((hai|hi|helo|hello|salam|assalamualaikum)[^.!?\n\p{Extended_Pictographic}]{0,40}[,!.]?\s*)?(saya\s+(ialah\s+)?(${NAME}|pembantu\s+ai)|ini\s+${NAME}|${NAME}\s*,?\s*(pembantu|ai\b)|i\s*'?\s*a?m\s+${NAME})[^.!?\n\p{Extended_Pictographic}]*[.!?\p{Extended_Pictographic}️]*\s*`, "giu");
 export function stripIntro(text: string): string {
   const out = text.replace(INTRO, (_m, lead) => (lead && /[.!?]/.test(lead) ? lead.trimEnd() + " " : lead || "")).replace(/^\s+/, "").replace(/[ \t]+\n/g, "\n");
   return out.trim() ? out : text;   // never send nothing

@@ -8,8 +8,9 @@ import ts from "typescript";
 
 const src = readFileSync(new URL("../src/lib/webchat.ts", import.meta.url), "utf8");
 const js = ts.transpileModule(src, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+const { BRAND } = await import("../src/lib/brand.ts");
 const mod = { exports: {} };
-vm.runInNewContext(js, { module: mod, exports: mod.exports, require: () => ({ createAdminClient: () => null }) });
+vm.runInNewContext(js, { module: mod, exports: mod.exports, process: { env: {} }, require: (id) => (id === "@/lib/brand" ? { BRAND } : { createAdminClient: () => null }) });
 const { webSource, ensureWebConversation, WEB_SOURCES } = mod.exports;
 
 let n = 0;
