@@ -18,6 +18,23 @@ import { pathToFileURL } from "node:url";
 const ROOT = resolve(import.meta.dirname, "..");
 const { parseBrand } = await import("../src/lib/brand.ts");
 
+/* What the clinic's WhatsApp bot PC keeps in the same database: is each line
+   up, who said STOP, and the bucket its program updates come through. Only the
+   service key reads them. Klinik Hijraa's are in its older project. */
+const BOT_TABLES = `
+create table if not exists public.marketing_worker (
+  id text primary key, online boolean not null default false, paired_number text not null default '',
+  last_seen timestamptz, note text, sent_today integer not null default 0, daily_cap integer, paused boolean not null default false
+);
+insert into public.marketing_worker (id) values ('default') on conflict (id) do nothing;
+create table if not exists public.marketing_opt_out (
+  ic text primary key, reason text, source text, created_at timestamptz not null default now()
+);
+alter table public.marketing_worker enable row level security;
+alter table public.marketing_opt_out enable row level security;
+insert into storage.buckets (id, name, public) values ('bot-updates', 'bot-updates', false) on conflict (id) do nothing;
+`;
+
 /** The whole database for this clinic: the base schema, then every migration in
  *  order, with the clinic's own branches, address and push secret in it. */
 export function setupSql(brand, crm, pushSecret) {
@@ -26,7 +43,7 @@ export function setupSql(brand, crm, pushSecret) {
   const sql = files.map((f) => readFileSync(f, "utf8").replace(/\r\n/g, "\n")).join("\n\n")
     .split("\n").filter((l) => !/^\s*--/.test(l)).join("\n");   // the comments are Klinik Hijraa's history
   const list = (names) => names.map((n) => `'${n.replace(/'/g, "''")}'`).join(", ");
-  const out = sql
+  const out = (sql + BOT_TABLES)
     .replaceAll("https://team-crm-one.vercel.app", crm)
     .replaceAll("__PUSH_NOTIFY_SECRET__", pushSecret)
     .replaceAll("clinic in ('dungun', 'paka')", `clinic in (${list(brand.clinics.map((c) => c.key))})`)
@@ -38,6 +55,7 @@ export function setupSql(brand, crm, pushSecret) {
 
 export function kit(settings) {
   const { crm: crmIn, cms: cmsIn, ...rest } = settings;
+  delete rest.alert; delete rest.marketing;   // for the bots' own kit (new-brand-bot.mjs)
   const crm = String(crmIn ?? "").replace(/\/+$/, ""), cms = String(cmsIn ?? "").replace(/\/+$/, "");
   for (const [k, v] of [["crm", crm], ["cms", cms]]) if (!/^https:\/\/[a-z0-9.-]+$/i.test(v)) throw new Error(`"${k}" must be an https address`);
   const r = parseBrand(JSON.stringify(rest));

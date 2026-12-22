@@ -31,5 +31,21 @@ and medicine list from its CMS, and the live rules in the `bot_rules` table.
 Everything else goes to staff (`src/lib/ai/brand-prompt.ts`). Posters, the
 sunat form and the surgery list are Klinik Hijraa's only.
 
-Not covered yet: the WhatsApp bot PC (its own program) and Facebook, TikTok and
-Google connections, which need that clinic's own apps with each company.
+## Its WhatsApp bots
+
+The same settings file, with `"alert"` (who hears when a line is down) and, for
+a separate promotions number, `"marketing"`. In the bot program's folder:
+
+1. `node new-brand-bot.mjs settings.json <new folder>` writes the program, its
+   lines and an `.env` with that clinic's blanks.
+2. The clinic's own PC, on all day: copy the folder there and follow
+   `READ-ME-FIRST.txt` in it. Reminders and campaigns start switched off.
+3. Later versions: `node publish-brand.mjs <that clinic's .env>` sends what
+   Klinik Hijraa's own lines already run. Never `ship.mjs`.
+
+A clinic never receives Klinik Hijraa's `.env`: its database key could change
+Klinik Hijraa's own bots.
+
+Not covered yet: Facebook, TikTok and Google connections, which need that
+clinic's own apps with each company; and patients asking the bot for their own
+record, lab report or a new appointment date, which goes to staff.

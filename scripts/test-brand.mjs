@@ -106,6 +106,7 @@ await check("the kit's database builds from nothing, for this clinic's branches,
     create schema net; create table net.sent (url text);
     create function net.http_post(url text, headers jsonb, body jsonb) returns bigint language sql as $$ insert into net.sent values (url) returning 1::bigint $$;
     create function net.http_get(url text, timeout_milliseconds int) returns bigint language sql as $$ select 1::bigint $$;
+    create schema storage; create table storage.buckets (id text primary key, name text, public boolean);
     create schema cron; create table cron.job (jobid bigserial, jobname text, schedule text, command text); create table cron.job_run_details (end_time timestamptz);
     create function cron.schedule(n text, s text, c text) returns bigint language sql as $$ insert into cron.job (jobname, schedule, command) values (n, s, c) returning jobid $$;
     create function cron.unschedule(j bigint) returns boolean language sql as $$ delete from cron.job where jobid = j returning true $$;`);
@@ -127,6 +128,10 @@ await check("the kit's database builds from nothing, for this clinic's branches,
   const uid = (await q(`select id from auth.users where email = 'stranger@x'`))[0].id;
   await pg.exec(`select set_config('test.uid', '${uid}', false); set role authenticated`);
   assert.equal((await q(`select 1 from public.messages`)).length, 0, "a stranger reads nothing");
+  await pg.exec("reset role");
+  assert.deepEqual(await q(`select id, public from storage.buckets where id = 'bot-updates'`), [{ id: "bot-updates", public: false }]);
+  await pg.exec("set role authenticated");
+  assert.equal((await q(`select 1 from public.marketing_worker`)).length, 0, "the bots' table is for the service key only");
   await pg.exec("reset role");
   const open = await q(`select c.relname from pg_class c join pg_namespace s on s.oid = c.relnamespace where s.nspname = 'public' and c.relkind = 'r' and not c.relrowsecurity`);
   assert.deepEqual(open, [], "every table is locked");
