@@ -23,7 +23,7 @@ import { brandPrompt, brandTools } from "./brand-prompt";
 import { BRAND, publicBase } from "@/lib/brand";
 import { brandProblem } from "@/lib/brand-check";
 import { pricingSection, lookupMedication } from "./pricing";
-import { botRulesSection, houseCallBlocked, HOUSE_CALL_REFUSAL } from "./bot-rules";
+import { botRules, botRulesSection, flyerTool, houseCallBlocked, HOUSE_CALL_REFUSAL, type Flyer } from "./bot-rules";
 import { scopedRosterText, guardDutyReply } from "./roster";
 import { recordBookingStage } from "@/lib/pipeline-booking";
 import { createMessage, aiConfigured } from "./model";
@@ -620,7 +620,9 @@ async function converse(
     .filter((m) => m.role === "user" && typeof m.content === "string")
     .map((m) => m.content as string);
   // The owner's live rules from the CRM (bot-rules.ts), LAST so they win.
-  const rules = test ? test.rules : await botRulesSection(supabase, lineBranch(sendCtx.phoneNumberId));
+  const { text: rules, flyers } = test ? { text: test.rules, flyers: test.flyers } : await botRules(supabase, lineBranch(sendCtx.phoneNumberId));
+  const tools = flyers.length ? [...botTools(), flyerTool(flyers)] : botTools();
+  let flyersSent = 0;
   const systemText = systemPromptFor() + (prices ? `
 
 ${prices}` : "") + (rules ? `
@@ -644,7 +646,7 @@ ${rules}` : "");
         // prompt stays cacheable, only this short line changes daily.
         { type: "text", text: [todayNote(), context.note, channelNote].filter(Boolean).join("\n\n") },
       ],
-      tools: botTools(),
+      tools,
       tool_choice: round === MAX_TOOL_ROUNDS ? { type: "none" } : { type: "auto" },
       messages,
     });
@@ -677,10 +679,11 @@ ${rules}` : "");
     messages.push({ role: "assistant", content: response.content });
     const results: Anthropic.ToolResultBlockParam[] = [];
     for (const tool of toolUses) {
-      if (["book_appointment", "book_minor_surgery", "send_leaflet", "alert_staff"].includes(tool.name)) {
+      if (["book_appointment", "book_minor_surgery", "send_leaflet", "send_flyer", "alert_staff"].includes(tool.name)) {
         if (runState) runState.sideEffect = true;
       }
-      const output = test ? await pretendTool(tool, test, patientTexts)
+      const output = tool.name === "send_flyer" ? (++flyersSent > 2 ? "Flyer limit for this reply reached — answer in text." : await sendFlyer(supabase, conversationId, sendCtx, tool, flyers, test))
+        : test ? await pretendTool(tool, test, patientTexts)
         : await executeTool(supabase, conversationId, sendCtx, tool, isPekaB40Enquiry(context.activeHistory as Anthropic.MessageParam[]), patientTexts);
       results.push({
         type: "tool_result",
@@ -761,7 +764,7 @@ async function sunatFormLink(sendCtx: SendContext): Promise<string> {
 }
 
 /** The Bot page's test chat: the rules to try, and what the bot would have done. */
-export interface BotTest { rules: string; did: string[] }
+export interface BotTest { rules: string; flyers: Flyer[]; did: string[]; pictures: string[] }
 
 /** The website chat's bot answering an admin on the Bot page. The same
  *  instructions, prices, rota and duty guard as a patient gets, but nothing is
@@ -770,18 +773,52 @@ export async function testBotReply(
   clinic: string,
   turns: { from: "patient" | "bot"; text: string }[],
   rules: string,
-): Promise<{ reply: string | null; did: string[] }> {
-  const test: BotTest = { rules, did: [] };
+  flyers: Flyer[] = [],
+): Promise<{ reply: string | null; did: string[]; pictures: string[] }> {
+  const test: BotTest = { rules, flyers, did: [], pictures: [] };
   const line = WEB_CLINICS[clinic].phoneNumberId;
   const at = Date.now();
   const messages = toClaudeMessages(turns.map((t, i) => ({
     direction: t.from === "patient" ? "inbound" : "outbound", type: "text", body: t.text,
     created_at: new Date(at - (turns.length - i) * 1000).toISOString(),
   })));
-  if (!messages.length) return { reply: null, did: [] };
+  if (!messages.length) return { reply: null, did: [], pictures: [] };
   const patientTexts = turns.filter((t) => t.from === "patient").map((t) => t.text);
   const text = await converse(createAdminClient(), "test", { waId: "test", phoneNumberId: line }, messages, webChatNote(line), undefined, test);
-  return { reply: text ? await guardDutyReply(patientTexts, text) : null, did: test.did };
+  return { reply: text ? await guardDutyReply(patientTexts, text) : null, did: test.did, pictures: test.pictures };
+}
+
+/** A flyer from the Bot page. One already in this chat is not sent again. */
+async function sendFlyer(
+  supabase: Admin, conversationId: string, sendCtx: SendContext, tool: Anthropic.ToolUseBlock, flyers: Flyer[], test?: BotTest,
+): Promise<string> {
+  const flyer = flyers.find((f) => f.id === Number((tool.input as { flyer?: unknown }).flyer));
+  if (!flyer) return "There is no such flyer — answer in text.";
+  if (test) {
+    test.did.push(`Would send the flyer "${flyer.title}"`);
+    test.pictures.push(...flyer.urls);
+    return "Flyer sent to the patient. Continue with a short text answer.";
+  }
+  try {
+    const { data: had } = await supabase.from("messages").select("id")
+      .eq("conversation_id", conversationId).in("media_url", flyer.urls).limit(1);
+    if (had?.length) return "That flyer was already sent earlier in this conversation — do not resend it; answer in text.";
+    for (const [i, url] of flyer.urls.entries()) {
+      const result = await sendImage(sendCtx.phoneNumberId, sendCtx.waId, url, i ? undefined : flyer.title || undefined);
+      if (!result.ok) {
+        console.error("[bot] flyer send failed:", result.error);
+        return i ? "Part of the flyer was sent. Continue with a short text answer." : "Sending the picture failed — continue with a text-only answer.";
+      }
+      await supabase.from("messages").insert({
+        conversation_id: conversationId, wa_message_id: result.waMessageId ?? null, direction: "outbound", type: "image",
+        body: `📄 ${flyer.title || "Flyer"}`, media_url: url, status: "sent", sent_by: null, sent_by_bot: true, created_at: new Date().toISOString(),
+      });
+    }
+    return "Flyer sent to the patient. Continue with a short text answer.";
+  } catch (err) {
+    console.error("[bot] flyer failed:", err);
+    return "Sending the picture failed — continue with a text-only answer.";
+  }
 }
 
 /** A tool call in a test: lookups are real, everything that would reach a

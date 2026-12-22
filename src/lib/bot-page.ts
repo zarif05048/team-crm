@@ -6,7 +6,7 @@
 // "Other rules" and can be edited just the same. Pure: used in the browser, on
 // the server and in the tests.
 import { BRAND, type Brand } from "./brand";
-import { MAX_CHARS, validUntil } from "./ai/bot-rules";
+import { flyersIn, MAX_CHARS, validUntil, withoutFlyers } from "./ai/bot-rules";
 
 export interface BotRow {
   id: number;
@@ -61,19 +61,23 @@ export const factTitle = (key: FactKey, branch: string) =>
 export const isFact = (title: string, b: Brand = BRAND) =>
   title === NAME_TITLE || b.clinics.some((c) => FACTS.some((f) => title === factTitle(f.key, c.branch)));
 
+/** Pictures of one box: enough for a flyer in two languages and a price list. */
+export const MAX_FLYERS = 3;
+
 /** A row as its box: which section, and the title without the section's word. */
-export function boxOf(row: Pick<BotRow, "title" | "body">): { section: SectionKey; title: string; text: string; until: string } {
+export function boxOf(row: Pick<BotRow, "title" | "body">): { section: SectionKey; title: string; text: string; until: string; flyers: string[] } {
   const s = SECTIONS.find((x) => row.title.startsWith(`${x.word}: `));
   const until = validUntil(row.body) ?? "";
   return {
     section: s?.key ?? "other",
     title: s ? row.title.slice(s.word.length + 2) : row.title,
-    text: until ? row.body.replace(/\r\n/g, "\n").replace(/\n?Valid until: \d{4}-\d{2}-\d{2}\s*$/, "") : row.body,
+    text: withoutFlyers(until ? row.body.replace(/\r\n/g, "\n").replace(/\n?Valid until: \d{4}-\d{2}-\d{2}\s*$/, "") : row.body),
     until,
+    flyers: flyersIn(row.body),
   };
 }
 
-export interface BoxInput { section: SectionKey; title: string; text: string; until: string; scope: string }
+export interface BoxInput { section: SectionKey; title: string; text: string; until: string; scope: string; flyers?: string[] }
 
 /** The box as a row, or what is wrong with it in words the page can show. */
 export function rowOf(box: BoxInput, b: Brand = BRAND): { row: Pick<BotRow, "title" | "body" | "scope"> & { kind?: string } } | { error: string } {
@@ -83,10 +87,13 @@ export function rowOf(box: BoxInput, b: Brand = BRAND): { row: Pick<BotRow, "tit
   if (!name) return { error: "Give it a short title." };
   if (!text) return { error: "Write what the bot should know or do." };
   if (until && (!/^\d{4}-\d{2}-\d{2}$/.test(until) || Number.isNaN(Date.parse(until)))) return { error: "The end date is not a date." };
+  const flyers = [...new Set((box.flyers ?? []).map(String))];
+  if (flyers.length > MAX_FLYERS) return { error: `Up to ${MAX_FLYERS} pictures in one box.` };
+  if (flyers.some((u) => flyersIn(`Flyer: ${u}`)[0] !== u)) return { error: "A picture was not uploaded properly. Remove it and add it again." };
   if (!scopes(b).some((x) => x.value === box.scope)) return { error: "Choose which bots should use it." };
   const title = s ? `${s.word}: ${name}` : name;
   if (title.length > 120) return { error: "The title is too long. Keep it under 100 letters." };
-  const body = until ? `${text}\nValid until: ${until}` : text;
+  const body = [text, ...flyers.map((u) => `Flyer: ${u}`), ...(until ? [`Valid until: ${until}`] : [])].join("\n");
   if (body.length > 3000) return { error: "That is too long for one box (3,000 letters). Split it into two." };
   return { row: { title, body, scope: box.scope, ...(s ? { kind: s.kind } : {}) } };
 }

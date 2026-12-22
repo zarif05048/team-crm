@@ -26,8 +26,20 @@ const day = (d) => new Date(Date.now() + 8 * 3_600_000 + d * 864e5).toISOString(
 await check("a box becomes a row and comes back the same", () => {
   for (const box of [{ section: "promotion", title: "Jom Sunat", text: "RM250\nclamp", until: day(3), scope: "all" }, { section: "question", title: "Boleh bawa anak?: ya", text: "Boleh", until: "", scope: "dungun" }, { section: "other", title: "Housecall suspended", text: "x", until: "", scope: "whatsapp" }]) {
     const { row } = page.rowOf(box), back = page.boxOf(row);
-    assert.deepEqual(plain({ ...back, scope: row.scope }), box);
+    assert.deepEqual(plain({ ...back, scope: row.scope }), { flyers: [], ...box });
   }
+});
+const PIC = "https://abc.supabase.co/storage/v1/object/public/bot-flyers/11-aa.jpg", PIC2 = PIC.replace("11", "22");
+await check("the PDF reader's decoders are the installed version's", () => {
+  for (const [f, dir] of [["openjpeg.wasm", "wasm"], ["jbig2.wasm", "wasm"], ["qcms_bg.wasm", "wasm"]]) assert(readFileSync(`public/pdfjs/${f}`).equals(readFileSync(`node_modules/pdfjs-dist/${dir}/${f}`)), `copy ${f} again`);
+});
+await check("flyers: kept with the box, unseen by the model, gone with the promotion, ours only", () => {
+  const box = { section: "promotion", title: "Gula", text: "Free\n\ntest", until: day(1), scope: "all", flyers: [PIC, PIC2] };
+  const { row } = page.rowOf(box); assert.deepEqual(plain({ ...page.boxOf(row), scope: "all" }), box);
+  const t = rules.formatBotRules([{ id: 7, ...row }]); assert(!t.includes("http") && t.includes("send_flyer with flyer 7"));
+  assert.deepEqual(plain(rules.formatFlyers([{ id: 7, ...row }])), [{ id: 7, title: "Gula", urls: [PIC, PIC2] }]);
+  assert.equal(rules.formatFlyers([{ id: 7, ...page.rowOf({ ...box, until: day(-1) }).row }]).length, 0);
+  assert(page.rowOf({ ...box, flyers: ["https://evil.example/a.jpg"] }).error && page.rowOf({ ...box, flyers: [`${PIC}\nValid until: 2020-01-01`] }).error && page.rowOf({ ...box, flyers: [1, 2, 3, 4].map((n) => PIC.replace("11", `${n}`)) }).error);
 });
 await check("bad boxes are refused in plain words", () => {
   const ok = { section: "policy", title: "a", text: "b", until: "", scope: "all" };
@@ -72,11 +84,16 @@ function from(table) {   // just enough of supabase-js for actions.ts
 }
 let role = "admin", signedIn = true, announced = 0, asked = null, tests = [];
 const session = { auth: { getUser: async () => ({ data: { user: signedIn ? { id: "u" } : null } }) }, from: () => ({ select: () => ({ eq: () => ({ single: async () => ({ data: { role, full_name: "Siti" } }) }) }) }) };
+let bucket = null; const files = new Map();
+const storage = { createBucket: async (id, o) => { bucket = { id, ...o }; return { error: null }; }, from: (id) => ({
+  upload: async (name, bytes, o) => { if (bucket?.id !== id) return { error: { message: "Bucket not found" } }; files.set(name, { bytes, ...o }); return { error: null }; },
+  getPublicUrl: (name) => ({ data: { publicUrl: `https://abc.supabase.co/storage/v1/object/public/${id}/${name}` } }) }) };
 const actions = load("src/app/(app)/bot/actions.ts", (p) => ({
-  "@/lib/supabase/server": { createClient: async () => session }, "@/lib/supabase/admin": { createAdminClient: () => ({ from }) },
+  "@/lib/supabase/server": { createClient: async () => session }, "@/lib/supabase/admin": { createAdminClient: () => ({ from, storage }) },
   "@/lib/ai/bot-rules": { ...rules, announceRulesChanged: async () => { announced++; } }, "@/lib/ai/bot": { testBotReply: async (...a) => { tests.push(a); asked = a; return { reply: "ok", did: [] }; } },
   "@/lib/ai/model": { aiConfigured: () => true }, "@/lib/brand-check": { brandProblem: () => null }, "@/lib/brand": brand, "@/lib/bot-page": page,
-})[p]);
+})[p], { crypto, Blob });
+const upload = (bytes) => actions.uploadFlyer({ get: () => new Blob([new Uint8Array(bytes)]) });
 const all = async () => plain((await from("bot_rules").select()).data);
 const log = async () => page.realChanges(plain((await pg.query("select id, rule_id, action, before, after, changed_by from bot_rules_log order by id desc")).rows));
 const box = (o = {}) => ({ section: "promotion", title: "Gula percuma", text: "Free test", until: "", scope: "all", ...o });
@@ -84,10 +101,15 @@ const box = (o = {}) => ({ section: "promotion", title: "Gula percuma", text: "F
 await check("only a signed-in admin can do any of it", async () => {
   for (const [r, s] of [["agent", true], ["admin", false]]) {
     role = r; signedIn = s;
-    for (const call of [() => actions.saveBox(box()), () => actions.setBoxActive(1, "", false), () => actions.deleteBox(1, ""), () => actions.saveFact("name", null, "Aina"), () => actions.putBack(1), () => actions.testBot("dungun", [{ from: "patient", text: "hi" }])]) assert.equal((await call()).ok, false);
+    for (const call of [() => actions.saveBox(box()), () => actions.setBoxActive(1, "", false), () => actions.deleteBox(1, ""), () => actions.saveFact("name", null, "Aina"), () => actions.putBack(1), () => actions.testBot("dungun", [{ from: "patient", text: "hi" }]), () => upload([0xff, 0xd8, 0xff, 1])]) assert.equal((await call()).ok, false);
   }
   role = "admin"; signedIn = true;
-  assert.equal((await all()).length + announced + tests.length, 0);
+  assert.equal((await all()).length + announced + tests.length + files.size, 0);
+});
+await check("a flyer is uploaded to a public pictures-only place, made on first use; other files are refused", async () => {
+  assert.equal((await upload([0x25, 0x50, 0x44, 0x46])).ok, false); assert.equal((await upload([])).ok, false);
+  const r = await upload([0xff, 0xd8, 0xff, 1]); assert(r.ok, r.error); assert.deepEqual(plain(bucket), { id: "bot-flyers", public: true, fileSizeLimit: 1_000_000, allowedMimeTypes: ["image/jpeg"] });
+  assert.equal([...files.values()][0].contentType, "image/jpeg"); assert(page.rowOf(box({ flyers: [r.url] })).row, "its address is one a box takes");
 });
 await check("add, edit, turn off, delete, and put each one back; signed and announced", async () => {
   assert.deepEqual(plain(await actions.saveBox(box())), { ok: true });
@@ -127,7 +149,7 @@ await check("the test chat reads the unsaved box in place of the saved one, and 
 await check("in a test the bot books nothing, sends nothing and alerts nobody", async () => {
   const touched = [];
   const never = (what) => new Proxy(function () {}, { get: (_t, k) => (k === "then" ? undefined : never(`${what}.${String(k)}`)), apply: () => { touched.push(what); return never(what); } });
-  const calls = ["alert_staff", "book_appointment", "book_minor_surgery", "send_leaflet", "send_sunat_form", "check_doctor_roster", "lookup_medication", "made_up"];
+  const calls = ["alert_staff", "book_appointment", "book_minor_surgery", "send_leaflet", "send_sunat_form", "check_doctor_roster", "lookup_medication", "send_flyer", "made_up"];
   let round = 0, system = "";
   const bot = load("src/lib/ai/bot.ts", (p) => {
     if (p === "@/lib/supabase/admin") return { createAdminClient: () => never("db") };
@@ -135,7 +157,7 @@ await check("in a test the bot books nothing, sends nothing and alerts nobody", 
     if (p === "@/lib/social/send") return { sendSocial: never("sendSocial") };
     if (p === "@/lib/sheets/tca") return { addToTcaList: never("tca"), malaysiaToday: () => ({ day: 1, month: 1, year: 2027 }) };
     if (p === "@/lib/pipeline-booking") return { recordBookingStage: never("stage") };
-    if (p === "./model") return { aiConfigured: () => true, createMessage: async (q) => { system = q.system[0].text; return round++ ? { stop_reason: "end_turn", content: [{ type: "text", text: "Baik." }] } : { stop_reason: "tool_use", content: calls.map((name, i) => ({ type: "tool_use", id: `${i}`, name, input: { reason: "sakit dada", urgency: "urgent", patient_name: "Ali", service: "x", leaflet: "sunat_promo", query: "panadol" } })) }; } };
+    if (p === "./model") return { aiConfigured: () => true, createMessage: async (q) => { system = q.system[0].text; return round++ ? { stop_reason: "end_turn", content: [{ type: "text", text: "Baik." }] } : { stop_reason: "tool_use", content: calls.map((name, i) => ({ type: "tool_use", id: `${i}`, name, input: { reason: "sakit dada", urgency: "urgent", patient_name: "Ali", service: "x", leaflet: "sunat_promo", query: "panadol", flyer: 7 } })) }; } };
     if (p === "./bot-rules") return { ...rules, botRulesSection: never("live rules") };
     if (p === "./knowledge") return { BOT_SYSTEM_PROMPT: "HOME" };
     if (p === "./pricing") return { pricingSection: async () => "PRICES", lookupMedication: async () => "found" };
@@ -147,8 +169,16 @@ await check("in a test the bot books nothing, sends nothing and alerts nobody", 
     if (p === "@/lib/social/lines") return { socialLineOf: () => null };
     return {};
   }, { fetch: never("fetch") });
-  const r = await bot.testBotReply("paka", [{ from: "patient", text: "tolong" }], "TRY THESE RULES");
+  const r = await bot.testBotReply("paka", [{ from: "patient", text: "tolong" }], "TRY THESE RULES", [{ id: 7, title: "Gula", urls: [PIC, PIC2] }]);
   assert.deepEqual(touched, []); assert.equal(r.reply, "Baik."); assert(system.endsWith("TRY THESE RULES"));
-  assert.equal(r.did.length, 5); assert.match(r.did[0], /URGENT/);
+  assert.equal(r.did.length, 6); assert.match(r.did[0], /URGENT/); assert.deepEqual(plain(r.pictures), [PIC, PIC2]);
+  // the same code for a real patient: sent and kept once, never twice in a chat
+  const sent = [], kept = []; let had = [];
+  const db = { from: (t) => { const q = { select: () => q, eq: () => q, in: (_k, urls) => { q.urls = urls; return q; }, limit: async () => ({ data: had.filter((u) => q.urls.includes(u)) }), insert: async (v) => { kept.push([t, v.media_url, v.type, v.sent_by_bot]); had.push(v.media_url); } }; return q; } };
+  const src = readFileSync("src/lib/ai/bot.ts", "utf8").replace(/\r\n/g, "\n"); const i = src.indexOf("async function sendFlyer("), j = src.indexOf("\n}\n", i) + 3;
+  const mod = { exports: {} }; vm.runInNewContext(ts.transpileModule(src.slice(i, j) + "\nexport { sendFlyer };", { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, { exports: mod.exports, console: { error() {} }, Number, Date, sendImage: async (...a) => { sent.push(a); return { ok: true }; } });
+  const go = (id) => mod.exports.sendFlyer(db, "c1", { waId: "60", phoneNumberId: "web:paka" }, { input: { flyer: id } }, [{ id: 7, title: "Gula", urls: [PIC, PIC2] }]);
+  assert.match(await go(7), /^Flyer sent/); assert.match(await go(7), /already sent/); assert.match(await go(8), /no such/);
+  assert.deepEqual(sent.map((a) => a.slice(2)), [[PIC, "Gula"], [PIC2, undefined]]); assert.deepEqual(kept, [["messages", PIC, "image", true], ["messages", PIC2, "image", true]]);
 });
 console.log(`All ${n} Bot page checks passed.`);

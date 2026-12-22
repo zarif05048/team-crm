@@ -21,7 +21,7 @@ export interface BotRuleRow {
 
 export const MAX_CHARS = 16000;
 const REFRESH_MS = 60_000;
-const cache = new Map<string, { at: number; text: string }>();
+const cache = new Map<string, { at: number; text: string; flyers: Flyer[] }>();
 
 /** The very last line a bot reads (22 Dec 2026). Clinics write their own rules
  *  now, and these rows otherwise win over everything above them. The fleet's
@@ -37,10 +37,36 @@ export const validUntil = (body: string | null | undefined): string | null =>
 export const todayMy = (now = Date.now()) => new Date(now + 8 * 3_600_000).toISOString().slice(0, 10);
 const ended = (body: string | null | undefined) => { const u = validUntil(body); return !!u && u < todayMy(); };
 
+/* A row may carry pictures (the Bot page's flyers), one address per line:
+   "Flyer: https://…/bot-flyers/<name>.jpg". The model never sees an address:
+   it is told there is one and calls send_flyer with the row's number. */
+const FLYER_RE = /^Flyer: (https?:\/\/[a-z0-9.:-]+\/storage\/v1\/object\/public\/bot-flyers\/[\w-]+\.jpg)[ \t]*\r?$/gm;
+export const flyersIn = (body: string | null | undefined): string[] => [...String(body ?? "").matchAll(FLYER_RE)].map((m) => m[1]);
+export const withoutFlyers = (body: string): string => body.replace(FLYER_RE, "").replace(/\n{3,}/g, "\n\n").replace(/\n+(?=Valid until: )/, "\n").trim();
+const flyerNote = (id: number) =>
+  `FLYER: there is a picture for this. When the patient asks about it, call send_flyer with flyer ${id}, then give the details in a short text.`;
+export interface Flyer { id: number; title: string; urls: string[] }
+/** The flyers a bot may send now: of rows that are on and have not ended. */
+export const formatFlyers = (rows: BotRuleRow[] | null | undefined): Flyer[] =>
+  (rows ?? []).filter((r) => r && !ended(r.body) && flyersIn(r.body).length)
+    .map((r) => ({ id: r.id, title: String(r.title ?? "").replace(/^Promotion: /, "").trim(), urls: flyersIn(r.body) }));
+export const flyerTool = (flyers: Flyer[]) => ({
+  name: "send_flyer",
+  description:
+    "Send the clinic's flyer picture for something in the OWNER'S LIVE RULES & KNOWLEDGE. Call it when the patient asks about that promotion or topic, or asks for promotions and it is the one that fits; then give the details in a short text. At most 2 per reply, and never one already sent in this conversation. Flyers: " +
+    flyers.map((f) => `${f.id} = ${f.title || "no title"}`).join("; "),
+  input_schema: {
+    type: "object" as const,
+    properties: { flyer: { type: "integer" as const, enum: flyers.map((f) => f.id), description: "The flyer's number" } },
+    required: ["flyer"],
+  },
+});
+
 /** The rows as the section the model reads. Pure, for the tests. */
 export function formatBotRules(rows: BotRuleRow[] | null | undefined): string {
   const line = (r: BotRuleRow) => {
-    const body = String(r.body ?? "").trim().replace(/\r\n/g, "\n").replace(/\n/g, "\n  ");
+    const raw = String(r.body ?? "").replace(/\r\n/g, "\n");
+    const body = (flyersIn(raw).length ? `${withoutFlyers(raw)}\n${flyerNote(r.id)}` : raw).trim().replace(/\n/g, "\n  ");
     const title = String(r.title ?? "").trim();
     return `- ${title ? title + ": " : ""}${body}`;
   };
@@ -97,10 +123,15 @@ export async function announceRulesChanged(supabase: SupabaseClient): Promise<vo
 }
 
 export async function botRulesSection(supabase: SupabaseClient, webBranch: string | null): Promise<string> {
+  return (await botRules(supabase, webBranch)).text;
+}
+
+/** The section, and the flyers that go with it. */
+export async function botRules(supabase: SupabaseClient, webBranch: string | null): Promise<{ text: string; flyers: Flyer[] }> {
   const scopes = botRuleScopes(webBranch);
   const key = scopes.join("/");
   const hit = cache.get(key);
-  if (hit && Date.now() - hit.at < REFRESH_MS) return hit.text;
+  if (hit && Date.now() - hit.at < REFRESH_MS) return hit;
   const { data, error } = await supabase
     .from("bot_rules")
     .select("id, kind, scope, title, body, priority")
@@ -110,9 +141,9 @@ export async function botRulesSection(supabase: SupabaseClient, webBranch: strin
     .order("id");
   if (error) {
     console.warn(`[bot-rules] not read (${error.message}); keeping the last good rules`);
-    return hit?.text ?? "";
+    return hit ?? { text: "", flyers: [] };
   }
-  const text = formatBotRules(data as BotRuleRow[]);
-  cache.set(key, { at: Date.now(), text });
-  return text;
+  const now = { at: Date.now(), text: formatBotRules(data as BotRuleRow[]), flyers: formatFlyers(data as BotRuleRow[]) };
+  cache.set(key, now);
+  return now;
 }

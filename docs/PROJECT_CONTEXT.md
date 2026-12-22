@@ -580,3 +580,15 @@ fleet's `bridge.js`) keeps the medical safety rules out of reach. The test chat
 is `testBotReply` in `ai/bot.ts`: real lookups, nothing sent, booked or saved.
 Saving broadcasts `rules` on the `bridge-outbox` channel, so the WhatsApp lines
 (fleet v160+) read again within seconds; otherwise every 30 minutes.
+
+**Flyers.** A promotion can carry up to 3 pictures. The page makes each a JPEG
+(1600 px, about 600 KB at most) and `uploadFlyer` puts it in the public Storage
+bucket `bot-flyers`, made on first use. A PDF is turned into one picture
+per page in the browser (`pdfjs-dist`; its decoders are copied to `public/pdfjs`,
+and `test-bot-page.mjs` fails if a new version is installed without them). The addresses are lines of the row
+itself (`Flyer: https://...`, before `Valid until:`), so history and Put back
+keep them; files are never deleted. A bot never reads an address: it is told
+the row has a flyer and calls `send_flyer` with the row's number, a tool that
+exists only while a live row has one. Never twice in a chat. The WhatsApp bots
+do the same in the fleet repo (`bridge.js`, `ai.js`, `index.js`), whose test
+compares the wording with `src/lib/ai/bot-rules.ts`.

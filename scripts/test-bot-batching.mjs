@@ -40,7 +40,7 @@ const ctx = vm.createContext({
         REVIEW_AUTO_REPLY_MIN_STARS: 4,
       };
     }
-    if (name === "./bot-rules") return { botRulesSection: async () => "", houseCallBlocked: () => false, HOUSE_CALL_REFUSAL: "" };
+    if (name === "./bot-rules") return { botRules: async () => ({ text: "", flyers: [] }), botRulesSection: async () => "", houseCallBlocked: () => false, HOUSE_CALL_REFUSAL: "" };
     return {};
   },
 });

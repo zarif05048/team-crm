@@ -2,7 +2,7 @@
 
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { announceRulesChanged, formatBotRules, botRuleScopes, type BotRuleRow } from "@/lib/ai/bot-rules";
+import { announceRulesChanged, formatBotRules, formatFlyers, botRuleScopes, type BotRuleRow } from "@/lib/ai/bot-rules";
 import { testBotReply } from "@/lib/ai/bot";
 import { aiConfigured } from "@/lib/ai/model";
 import { brandProblem } from "@/lib/brand-check";
@@ -133,8 +133,38 @@ export async function putBack(logId: number): Promise<BotState> {
   });
 }
 
+export type Uploaded = { ok: true; url: string } | { ok: false; error: string };
+const BUCKET = "bot-flyers";
+
+/** One flyer, already made a small JPEG by the page. A public bucket: these are
+ *  pictures for patients, and WhatsApp, Facebook and the bots fetch them by
+ *  address. Files are never deleted, so the history can put an old one back. */
+export async function uploadFlyer(form: FormData): Promise<Uploaded> {
+  const a = await admin();
+  if ("error" in a) return { ok: false, error: a.error };
+  const file = form.get("file");
+  if (!(file instanceof Blob) || !file.size) return { ok: false, error: "Choose a picture." };
+  if (file.size > 950_000) return { ok: false, error: "That picture is too large." };
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[2] !== 0xff) return { ok: false, error: "That file is not a picture." };
+  const store = a.db.storage, name = `${crypto.randomUUID()}.jpg`;
+  const put = () => store.from(BUCKET).upload(name, bytes, { contentType: "image/jpeg", cacheControl: "31536000" });
+  try {
+    let { error } = await put();
+    if (error) {   // the first flyer of this clinic: the bucket is not there yet
+      await store.createBucket(BUCKET, { public: true, fileSizeLimit: 1_000_000, allowedMimeTypes: ["image/jpeg"] });
+      ({ error } = await put());
+    }
+    if (error) throw new Error(error.message);
+    return { ok: true, url: store.from(BUCKET).getPublicUrl(name).data.publicUrl };
+  } catch (e) {
+    console.error("[bot-page] flyer:", e);
+    return { ok: false, error: "The picture was not uploaded. Please try again." };
+  }
+}
+
 export type TestTurn = { from: "patient" | "bot"; text: string };
-export type TestReply = { ok: true; reply: string | null; did: string[] } | { ok: false; error: string };
+export type TestReply = { ok: true; reply: string | null; did: string[]; pictures: string[] } | { ok: false; error: string };
 
 /** Ask the bot as a patient would. `draft` is a box not saved yet. */
 export async function testBot(clinic: string, turns: TestTurn[], draft?: { box: BoxInput; id?: number }): Promise<TestReply> {
@@ -156,11 +186,11 @@ export async function testBot(clinic: string, turns: TestTurn[], draft?: { box: 
       if ("error" in r) return { ok: false, error: `The box you are writing: ${r.error}` };
       const old = rows.find((x) => x.id === draft.id);
       rows = [...rows.filter((x) => x.id !== draft.id),
-        { kind: "rule", priority: 100, updated_by: "", updated_at: "", ...old, ...r.row, id: old?.id ?? Number.MAX_SAFE_INTEGER, active: true } as BotRow];
+        { kind: "rule", priority: 100, updated_by: "", updated_at: "", ...old, ...r.row, id: old?.id ?? 0, active: true } as BotRow];
     }
     const reads = botRuleScopes(c.branch);
-    const rules = formatBotRules(rows.filter((r) => r.active && reads.includes(r.scope)) as BotRuleRow[]);
-    return { ok: true, ...(await testBotReply(clinic, said, rules)) };
+    const live = rows.filter((r) => r.active && reads.includes(r.scope)) as BotRuleRow[];
+    return { ok: true, ...(await testBotReply(clinic, said, formatBotRules(live), formatFlyers(live))) };
   } catch (e) {
     console.error("[bot-page] test failed:", e);
     return { ok: false, error: "The bot did not answer. Please try again in a moment." };

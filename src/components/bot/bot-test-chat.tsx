@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils";
 /** Ask the bot as a patient would, with the box being written already in it. */
 export function BotTestChat({ draft }: { draft: Draft | null }) {
   const [clinic, setClinic] = useState(BRAND.clinics[0]?.key ?? "");
-  const [turns, setTurns] = useState<(TestTurn & { did?: string[] })[]>([]);
+  const [turns, setTurns] = useState<(TestTurn & { did?: string[]; pictures?: string[] })[]>([]);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -31,7 +31,7 @@ export function BotTestChat({ draft }: { draft: Draft | null }) {
       .catch(() => ({ ok: false as const, error: "The bot took too long or the connection dropped. Try again." }));
     if (mine !== talk.current) return;
     setBusy(false);
-    if (r.ok) setTurns([...next, { from: "bot", text: r.reply ?? "", did: r.did }]);
+    if (r.ok) setTurns([...next, { from: "bot", text: r.reply ?? "", did: r.did, pictures: r.pictures }]);
     else { setError(r.error); setTurns(turns); setText(said); }
   };
 
@@ -56,6 +56,10 @@ export function BotTestChat({ draft }: { draft: Draft | null }) {
         {!turns.length && !busy && <p className="m-auto text-center text-sm text-slate-500">Ask something a patient would ask.</p>}
         {turns.map((t, i) => (
           <div key={i} className={cn("flex max-w-[88%] flex-col gap-1", t.from === "patient" ? "self-end" : "self-start")}>
+            {t.pictures?.map((u) => (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img key={u} src={u} alt="Flyer the bot would send" className="max-h-64 w-auto self-start rounded-2xl border border-slate-200" />
+            ))}
             {t.text ? (
               <p className={cn("whitespace-pre-wrap break-words rounded-2xl px-3 py-2 text-sm", t.from === "patient" ? "bg-brand-600 text-white" : "bg-slate-100 text-slate-900")}>{t.text}</p>
             ) : <p className="text-sm text-slate-500">The bot sends no message here.</p>}

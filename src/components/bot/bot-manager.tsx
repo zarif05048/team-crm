@@ -5,10 +5,11 @@ import { useRouter } from "next/navigation";
 import { History, Lock, Pencil, Plus, Trash2, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { FlyerPicker } from "@/components/bot/flyer-picker";
 import { BotTestChat } from "@/components/bot/bot-test-chat";
 import { deleteBox, putBack, saveBox, saveFact, setBoxActive, type BotState } from "@/app/(app)/bot/actions";
 import { BRAND } from "@/lib/brand";
-import { todayMy } from "@/lib/ai/bot-rules";
+import { flyersIn, todayMy, withoutFlyers } from "@/lib/ai/bot-rules";
 import { boxOf, factTitle, FACTS, fullness, isFact, NAME_TITLE, scopes, SECTIONS, type BotLog, type BotRow, type BoxInput, type SectionKey } from "@/lib/bot-page";
 import { cn, formatFullTime } from "@/lib/utils";
 
@@ -21,6 +22,7 @@ export function BotManager({ rows, log }: { rows: BotRow[]; log: BotLog[] }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [uploading, setUploading] = useState(false);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
 
   const act = (work: () => Promise<BotState>, done: string, after?: () => void) =>
@@ -36,10 +38,10 @@ export function BotManager({ rows, log }: { rows: BotRow[]; log: BotLog[] }) {
   const other = boxes.filter((b) => b.section === "other");
 
   const listOf = (key: SectionKey) => boxes.filter((b) => b.section === key);
-  const open = (section: SectionKey) => { setNotice(null); setDraft({ box: { section, title: "", text: "", until: "", scope: "all" } }); };
+  const open = (section: SectionKey) => { setNotice(null); setDraft({ box: { section, title: "", text: "", until: "", scope: "all", flyers: [] } }); };
   const edit = (b: (typeof boxes)[number]) => {
     setNotice(null);
-    setDraft({ id: b.row.id, seen: b.row.updated_at, box: { section: b.section, title: b.title, text: b.text, until: b.until, scope: b.row.scope } });
+    setDraft({ id: b.row.id, seen: b.row.updated_at, box: { section: b.section, title: b.title, text: b.text, until: b.until, scope: b.row.scope, flyers: b.flyers } });
   };
 
   const list = (key: SectionKey) => (
@@ -56,6 +58,16 @@ export function BotManager({ rows, log }: { rows: BotRow[]; log: BotLog[] }) {
                 {!b.row.active ? "Off · " : over ? "Ended · " : ""}{scopeLabel(b.row.scope)}
                 {b.until && ` · until ${b.until.split("-").reverse().join("/")}`}
               </p>
+              {b.flyers.length > 0 && (
+                <div className="mt-2 flex gap-2">
+                  {b.flyers.map((u, i) => (
+                    <a key={u} href={u} target="_blank" rel="noopener noreferrer">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={u} alt={`Flyer ${i + 1} of ${b.title}`} loading="lazy" className="h-16 w-16 rounded-lg border border-slate-200 object-cover" />
+                    </a>
+                  ))}
+                </div>
+              )}
             </div>
             <div className="-ml-3 flex shrink-0 items-center gap-1 sm:ml-0">
               <Button size="sm" variant="ghost" disabled={pending} className="min-h-10"
@@ -100,9 +112,13 @@ export function BotManager({ rows, log }: { rows: BotRow[]; log: BotLog[] }) {
           </label>
         )}
       </div>
+      {(draft.box.section === "promotion" || !!draft.box.flyers?.length) && (
+        <FlyerPicker urls={draft.box.flyers ?? []} busy={uploading} setBusy={setUploading}
+          onChange={(next) => setDraft((d) => d && { ...d, box: { ...d.box, flyers: next(d.box.flyers ?? []) } })} />
+      )}
       {notice && !notice.ok && <p role="alert" className="text-sm text-red-600">{notice.text}</p>}
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" disabled={pending || !draft.box.title.trim() || !draft.box.text.trim()}>{pending ? "Saving…" : "Save"}</Button>
+        <Button type="submit" disabled={pending || uploading || !draft.box.title.trim() || !draft.box.text.trim()}>{pending ? "Saving…" : "Save"}</Button>
         <Button type="button" variant="secondary" disabled={pending} onClick={() => { setDraft(null); setNotice(null); }}>Cancel</Button>
       </div>
       <p className="text-xs text-slate-500">You can try this in the <a href="#test-chat" className="font-medium text-brand-600 underline">test chat</a> before you save it.</p>
@@ -196,7 +212,7 @@ export function BotManager({ rows, log }: { rows: BotRow[]; log: BotLog[] }) {
                     {l.before?.body && (
                       <details className="mt-1 text-xs text-slate-600">
                         <summary className="cursor-pointer py-1">What it said before</summary>
-                        <p className="whitespace-pre-line break-words rounded-lg bg-slate-50 p-2">{l.before.body}</p>
+                        <p className="whitespace-pre-line break-words rounded-lg bg-slate-50 p-2">{withoutFlyers(l.before.body)}{flyersIn(l.before.body).length ? "\n(with a flyer)" : ""}</p>
                       </details>
                     )}
                   </div>
