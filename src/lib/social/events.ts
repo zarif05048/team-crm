@@ -28,6 +28,8 @@ export interface SocialEvent {
   postUrl?: string;
   /** a Google review: may the bot answer it (new, and not answered yet) */
   botMay?: boolean;
+  /** a comment Facebook sent without saying who wrote it: kept for staff, never for the bot */
+  nameless?: boolean;
 }
 
 /* ------------------------------ Facebook ------------------------------ */
@@ -88,12 +90,18 @@ export function parseFacebookWebhook(body: FbWebhookBody, appId: string | string
     for (const ch of entry.changes ?? []) {
       const v = ch.value;
       if (ch.field !== "feed" || v?.item !== "comment" || v.verb !== "add") continue;
-      const userId = String(v.from?.id ?? "");
-      if (!pageId || !userId || userId === pageId || !v.comment_id) continue;
+      const from = String(v.from?.id ?? "");
+      if (!pageId || from === pageId || !v.comment_id) continue;
       const text = (v.message ?? "").trim();
       if (!text && !v.photo) continue;
+      /* Facebook can leave out who wrote it (seen 22 Dec 2026, an app without
+         Advanced Access). The comment still has to be seen: it gets a thread of
+         its own, and is answered by its comment id like any other. */
+      const nameless = !from;
       out.push({
-        provider: "fbcomments", accountId: pageId, userId, userName: (v.from?.name ?? "").trim() || undefined, direction: "in",
+        provider: "fbcomments", accountId: pageId, userId: from || `c${v.comment_id}`,
+        userName: (v.from?.name ?? "").trim() || (nameless ? "Facebook user (name not given)" : undefined), direction: "in",
+        ...(nameless ? { nameless } : {}),
         messageId: v.comment_id, postId: v.post_id,
         type: v.photo && !text ? "image" : "text", body: text || "📷 Photo", mediaUrl: v.photo,
         at: new Date(v.created_time ? v.created_time * 1000 : Date.now()).toISOString(),

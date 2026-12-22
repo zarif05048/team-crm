@@ -147,6 +147,8 @@ export async function ingestSocialEvent(
     await admin.from("conversations").update({ bot_enabled: false }).eq("id", conversation).eq("bot_enabled", true);
     return null;
   }
+  // nobody named: it could be the page's own words, so the bot stays out
+  if (ev.nameless) return null;
   // a comment that asks nothing ("mantap", a tagged friend) waits for staff, not the bot (lines.ts)
   if ((ev.provider === "fbcomments" || ev.provider === "igcomments") && !isEnquiryComment(ev.body)) return null;
   // a Google review: only a new one nobody has answered (events.ts googleReviewEvents)

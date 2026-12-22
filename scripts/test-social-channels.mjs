@@ -347,6 +347,16 @@ await check("a comment under a post is read; edits, removals and the page's own 
   eq([photo.type, photo.body, photo.mediaUrl], ["image", "📷 Photo", "https://cdn.example/x.jpg"]);
 });
 
+await check("a comment Facebook sends without a name still reaches staff, in its own thread, and never the bot", async () => {
+  const admin = fakeAdmin();
+  const one = E.parseFacebookWebhook(feed(comment({ from: undefined })), APP);
+  const two = E.parseFacebookWebhook(feed(comment({ from: undefined, comment_id: "PAGE1_9_c7", message: "Buka pukul berapa?" })), APP);
+  eq(one.map((e) => [e.userId, e.userName, e.nameless]), [["cPAGE1_9_c1", "Facebook user (name not given)", true]]);
+  assert.equal(await I.ingestSocialEvent(admin, PAGE, one[0]), null);
+  assert.equal(await I.ingestSocialEvent(admin, PAGE, two[0]), null);
+  eq([admin.rows.conversations.length, admin.rows.messages.length, admin.rows.messages[0].wa_message_id], [2, 2, "fbc:PAGE1_9_c1"]);
+});
+
 await check("which comments the bot answers: questions and the clinic's services, not tags or 'mantap'", () => {
   for (const yes of ["Berapa harga sunat?", "harga brp", "nak tanya pasal kurus", "PM", "Ada slot hari sabtu", "How much for the scan", "Buka pukul berapa", "info pakej pls"]) {
     assert.equal(L.isEnquiryComment(yes), true, yes);
