@@ -126,6 +126,7 @@ export function buildPricingSection(p: PricingList): string {
   else lines.push("- Harga di sini MENGATASI senarai anggaran lama di atas bila kedua-duanya ada. Jika sesuatu tiada di sini, guna anggaran lama (sebagai anggaran) atau serahkan kepada staf.");
   if (!BRAND.home) lines.push("- Yuran konsultasi doktor di bawah ialah harga tepat.");
   else lines.push("- Yuran konsultasi doktor dan pakej rasmi (checkup, program berat badan, khatan, house call) KEKAL harga tepat seperti bahagian lain — itu harga yang klinik sendiri iklankan.");
+  if (BRAND.home) lines.push("- SURAT RUJUKAN dan MC (sijil cuti sakit): PERCUMA, termasuk dalam yuran konsultasi untuk semua pesakit (panel dan cash). Pesakit panel tiada caj tambahan dan tidak perlu self-pay.");
   lines.push("- UBAT: JANGAN SEBUT HARGA UBAT LANGSUNG — bukan angka, bukan julat, bukan \"lebih kurang\". Senarai ubat TIDAK ada di sini. Bila pesakit tanya tentang ubat tertentu (ada tak / berapa harga), guna alat lookup_medication dahulu; jangan kata klinik tiada ubat itu tanpa mencari.");
   if (p.consult?.ranges?.length) {
     lines.push("");
@@ -143,6 +144,9 @@ export function buildPricingSection(p: PricingList): string {
     lines.push("");
     lines.push(`### ${CAT_LABEL[cat] ?? cat}`);
     for (const s of rows) {
+      // Referral letters and MCs are free, inside the consultation fee (owner,
+      // 17 Dec 2026) — the CMS's RM5 cash-only item must never be quoted.
+      if (BRAND.home && /REFERR?AL|MEDICAL\s+CERT|SIJIL\s+(?:CUTI\s+)?SAKIT/i.test(s.name || "")) continue;
       const extra = s.description && s.description !== s.name ? ` — ${s.description}` : "";
       const band = s.open || s.price == null ? null : priceBand(s.price);
       lines.push(`- ${s.name}: ${band ? "anggaran " + band : "(ikut kes)"}${extra}`);
