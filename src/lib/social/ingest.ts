@@ -3,7 +3,7 @@
 // each is named. Service-role client; called from the two webhooks.
 import type { createAdminClient } from "@/lib/supabase/admin";
 import type { BotTrigger } from "@/lib/ai/bot";
-import type { SocialEvent } from "./events";
+import type { SocialEvent, TakenBack } from "./events";
 import { CACHE_TAGS, invalidateLookupCache } from "@/lib/data/cache";
 import { SOCIAL, contactId, isEnquiryComment, lineId, lineName, messageId, type SocialChannel, type SocialClinic, type SocialProvider } from "./lines";
 
@@ -86,6 +86,25 @@ async function isOwnEcho(admin: Admin, conversation: string, ev: SocialEvent): P
   return ((recent as { type: string; body: string | null; sent_by: string | null; sent_by_bot: boolean }[] | null) ?? [])
     .filter((m) => m.sent_by || m.sent_by_bot)
     .some((m) => (ev.type === "image" ? m.type === "image" : !!m.body && m.body.includes(ev.body)));
+}
+
+/** The person took a message or comment back: its words and picture are removed
+ *  here too (Meta's rule, and theirs to decide). The thread keeps a short note
+ *  in its place, so a reply beside it still makes sense. */
+export async function removeTakenBack(admin: Admin, t: TakenBack): Promise<void> {
+  const note = t.provider === "fbcomments" ? "🚫 Comment deleted" : "🚫 Message unsent";
+  const { data: m, error } = await admin.from("messages")
+    .update({ type: "text", body: note, media_url: null })
+    .eq("wa_message_id", messageId(t.provider, t.messageId))
+    .select("id, conversation_id").maybeSingle();
+  if (error) throw new Error(`social taken back: ${error.message}`);
+  if (!m) return;   // never stored here
+  // The inbox list shows the newest message's words, and only an INSERT refreshes them.
+  const { data: newest } = await admin.from("messages").select("id")
+    .eq("conversation_id", m.conversation_id).order("created_at", { ascending: false }).limit(1).maybeSingle();
+  if (newest?.id !== m.id) return;
+  const { error: e2 } = await admin.from("conversations").update({ last_message_body: note }).eq("id", m.conversation_id);
+  if (e2) throw new Error(`social taken back: ${e2.message}`);
 }
 
 /** Store one event. Returns a trigger for the AI bot when a person's NEW

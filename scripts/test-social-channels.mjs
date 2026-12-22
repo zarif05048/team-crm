@@ -571,4 +571,29 @@ await check("Instagram comments & DMs ingest: post permalink, bot only for enqui
   assert.equal(dmConv.bot_enabled, false);
 });
 
+await check("a message unsent on Instagram, or a comment deleted on Facebook: its words and picture go, a note stays", async () => {
+  const admin = fakeAdmin();
+  const dm = (mid, extra) => ({ sender: { id: "IGU20" }, recipient: { id: "178414000001" }, timestamp: 1794400030000 + Number(mid.slice(3)) * 1000, message: { mid, ...extra } });
+  for (const e of E.parseInstagramWebhook(igDm([dm("igm1", { text: "rahsia saya" }), dm("igm2", { attachments: [{ type: "image", payload: { url: "https://cdn.example/p.jpg" } }] })]), APP)) {
+    await I.ingestSocialEvent(admin, IG_ACC, e, async () => "Nadia");
+  }
+  const conv = admin.rows.conversations[0]; conv.last_message_body = "📷 Photo";
+  const gone = (mid) => E.parseTakenBack(igDm([dm(mid, { is_deleted: true })]));
+  eq(gone("igm1"), [{ provider: "instagram", accountId: "178414000001", messageId: "igm1" }]);
+  await I.removeTakenBack(admin, gone("igm1")[0]);
+  eq([admin.rows.messages[0].body, conv.last_message_body], ["🚫 Message unsent", "📷 Photo"], "an older one leaves the list's preview alone");
+  await I.removeTakenBack(admin, gone("igm2")[0]);
+  eq(admin.rows.messages.map((m) => [m.type, m.body, m.media_url]), [["text", "🚫 Message unsent", null], ["text", "🚫 Message unsent", null]]);
+  assert.equal(conv.last_message_body, "🚫 Message unsent");
+  await I.removeTakenBack(admin, gone("igm9")[0]);   // never seen here: nothing happens
+  assert.equal(admin.rows.messages.length, 2);
+
+  const [c] = E.parseFacebookWebhook(feed(comment({})), APP);
+  await I.ingestSocialEvent(admin, PAGE, c);
+  const [r] = E.parseTakenBack(feed(comment({ verb: "remove", message: undefined })));
+  await I.removeTakenBack(admin, r);
+  assert.equal(admin.rows.messages.at(-1).body, "🚫 Comment deleted");
+  eq(E.parseTakenBack(feed(comment({}))), [], "an ordinary comment is not one");
+});
+
 console.log(`\nsocial channels: ${n} checks passed`);

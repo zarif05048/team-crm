@@ -209,6 +209,32 @@ export function parseInstagramWebhook(body: IgWebhookBody, appId: string | strin
   return out;
 }
 
+/* ------------------------- taken back by the person ------------------------- */
+
+/** A message or comment that was taken back after it was sent. */
+export interface TakenBack { provider: SocialChannel; accountId: string; messageId: string }
+
+/** Instagram messages that were unsent, and Facebook comments that were deleted.
+ *  (Messenger and Instagram comments send no such notice.) */
+export function parseTakenBack(body: FbWebhookBody & IgWebhookBody): TakenBack[] {
+  const out: TakenBack[] = [];
+  for (const entry of body?.entry ?? []) {
+    const accountId = String(entry.id ?? "");
+    if (!accountId) continue;
+    if (body.object === "instagram") {
+      for (const ev of (entry.messaging ?? []) as IgMessaging[]) {
+        if (ev.message?.is_deleted && ev.message.mid) out.push({ provider: "instagram", accountId, messageId: ev.message.mid });
+      }
+    } else if (body.object === "page") {
+      for (const ch of (entry.changes ?? []) as FbFeedChange[]) {
+        const v = ch.value;
+        if (ch.field === "feed" && v?.item === "comment" && v.verb === "remove" && v.comment_id) out.push({ provider: "fbcomments", accountId, messageId: v.comment_id });
+      }
+    }
+  }
+  return out;
+}
+
 /* ------------------------------- TikTok ------------------------------- */
 
 export interface TtWebhookBody { event?: string; user_openid?: string; content?: string }

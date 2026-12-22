@@ -4,9 +4,9 @@
 import { after } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { runBotReply, type BotTrigger } from "@/lib/ai/bot";
-import { parseFacebookWebhook, parseInstagramWebhook, type FbWebhookBody, type IgWebhookBody } from "./events";
+import { parseFacebookWebhook, parseInstagramWebhook, parseTakenBack, type FbWebhookBody, type IgWebhookBody } from "./events";
 import { accessTokenFor, findAccount, type ChannelAccount } from "./accounts";
-import { ingestSocialEvent } from "./ingest";
+import { ingestSocialEvent, removeTakenBack } from "./ingest";
 import { facebookUserName, instagramMediaPermalink, instagramUserName } from "./facebook";
 
 export type MetaBody = FbWebhookBody & IgWebhookBody;
@@ -39,6 +39,10 @@ export async function takeMetaMessages(body: MetaBody, appIds: string[]): Promis
       return isIg ? instagramUserName(ev.userId, token) : facebookUserName(ev.userId, token);
     });
     if (trigger) triggers.push(trigger);
+  }
+  // after the messages: one sent and taken back at once arrives in one delivery
+  for (const t of parseTakenBack(body)) {
+    if (await findAccount(admin, t.provider === "instagram" ? "instagram" : "facebook", t.accountId)) await removeTakenBack(admin, t);
   }
   if (triggers.length) {
     after(async () => { for (const t of triggers) await runBotReply(t); });
