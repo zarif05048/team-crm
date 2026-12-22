@@ -61,3 +61,7 @@ Hijraa's app keys: they could answer as Hijraa's pages.
 
 Not covered yet: patients asking the bot for their own record, lab report or a
 new appointment date, which goes to staff.
+
+Once the shared connection service is open, there is a shorter way for
+Facebook, Instagram and Google: set `CONNECT_URL` and `CONNECT_KEY` on Vercel
+(made with the service's `node clinic.mjs add`), and the admin only signs in.

@@ -17,6 +17,7 @@ import { isPekaB40Enquiry } from "./peka-b40";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sendText, sendImage } from "@/lib/whatsapp/send";
 import { sendSocial } from "@/lib/social/send";
+import { mayThankByItself } from "@/lib/social/accounts";
 import { addToTcaList, malaysiaToday } from "@/lib/sheets/tca";
 import { BOT_SYSTEM_PROMPT } from "./knowledge";
 import { brandPrompt, brandTools } from "./brand-prompt";
@@ -520,10 +521,11 @@ export async function runBotReply(trigger: BotTrigger): Promise<void> {
         .eq("conversation_id", trigger.conversationId).eq("direction", "inbound")
         .order("created_at", { ascending: false }).limit(1).maybeSingle();
       const stars = reviewStars((last as { body: string | null } | null)?.body);
-      if (stars === null || stars < REVIEW_AUTO_REPLY_MIN_STARS) {
+      const held = stars === null || stars < REVIEW_AUTO_REPLY_MIN_STARS;
+      if (held || !await mayThankByItself(socialLine.externalId, supabase)) {
         await supabase.from("notes").insert({
           conversation_id: trigger.conversationId, author_id: null, mentions: [],
-          body: `💡 Suggested reply from ${BRAND.bot || "the bot"} — NOT posted (${stars ?? "?"}★ reviews wait for a person). Check it, then send it from the reply box; it goes up publicly under the review:\n\n${replyText}`,
+          body: `💡 Suggested reply from ${BRAND.bot || "the bot"} — NOT posted (${held ? `${stars ?? "?"}★ reviews wait for a person` : "automatic thank-yous are off"}). Check it, then send it from the reply box; it goes up publicly under the review:\n\n${replyText}`,
         });
         console.log(`[bot] review draft for ${trigger.conversationId} (${stars ?? "?"}★) left as a note`);
         return;
@@ -537,6 +539,7 @@ export async function runBotReply(trigger: BotTrigger): Promise<void> {
     const socialProvider = socialLineOf(number.phone_number_id)?.provider;
     const result = socialProvider === "fbcomments" || socialProvider === "igcomments"
       ? await sendSocial(number.phone_number_id, contact.wa_id, { kind: "text", body: replyText, alsoPublic: true })
+      : socialProvider === "greviews" ? await sendSocial(number.phone_number_id, contact.wa_id, { kind: "text", body: replyText, auto: true })
       : await sendText(number.phone_number_id, contact.wa_id, replyText);
     if (!result.ok) {
       console.error("[bot] WhatsApp send failed:", result.error);

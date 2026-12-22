@@ -10,6 +10,7 @@
 // owner.
 
 import { needKeys } from "./apps";
+import { askService, isViaService, serviceSignIn } from "./service";
 import type { GoogleReview } from "./events";
 
 const AUTH = "https://accounts.google.com/o/oauth2/v2/auth";
@@ -45,8 +46,10 @@ async function call<T>(url: string, init: RequestInit & { token?: string } = {})
 /** Off to Google's own sign-in. `prompt=consent` so Google always hands back a
  *  renewal token — without one the CRM would lose access within the hour. */
 export async function googleAuthorizeUrl(redirectUri: string, state: string): Promise<string> {
+  const app = await client(true);
+  if (app.from === "service") return serviceSignIn("google", state);
   const u = new URL(AUTH);
-  u.searchParams.set("client_id", (await client(true)).id);
+  u.searchParams.set("client_id", app.id);
   u.searchParams.set("redirect_uri", redirectUri);
   u.searchParams.set("response_type", "code");
   u.searchParams.set("scope", GOOGLE_SCOPE);
@@ -86,6 +89,12 @@ export interface GoogleLocation {
   id: string;
   title: string;
 }
+/** The same sign-in through the connection service: the profiles, and a grant
+ *  to link them with. It keeps the key itself. Null: this clinic has its own app. */
+export async function googleProfilesFromService(code: string): Promise<{ locations: GoogleLocation[]; grant: string } | null> {
+  return (await client(true)).from === "service" ? askService("/api/exchange", { company: "google", code }) : null;
+}
+
 /** Every Business Profile the signed-in Google account manages. */
 export async function listGoogleLocations(token: string): Promise<GoogleLocation[]> {
   const accounts = await call<{ accounts?: { name: string }[] }>(`${ACCOUNTS}/accounts?pageSize=20`, { token });
@@ -116,7 +125,8 @@ export async function listGoogleReviews(token: string, locationId: string, pageS
 }
 
 /** Post (or replace) the clinic's public reply under a review. */
-export async function replyToGoogleReview(token: string, locationId: string, reviewId: string, text: string): Promise<void> {
+export async function replyToGoogleReview(token: string, locationId: string, reviewId: string, text: string, auto = false): Promise<void> {
+  if (isViaService(token)) { await askService("/api/google/reply", { location: locationId, review: reviewId, text, auto }); return; }
   await call(`${V4}/${locationId}/reviews/${encodeURIComponent(reviewId)}/reply`, {
     method: "PUT", token, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ comment: text }),
   });

@@ -70,7 +70,25 @@ const META_TROUBLE = [
   "Only people who manage the app get answers: the page belongs to another business portfolio than the app, so Meta wants App Review. Easiest is an app in the same portfolio that owns the page.",
 ];
 
-export function guideFor(key: ConnectKey, base: string): Guide {
+/** `shared`: this clinic connects through the shared connection service
+ *  (./service), so there is no app to make: only the sign-in is left. */
+export function guideFor(key: ConnectKey, base: string, shared = false): Guide {
+  const g = ownAppGuide(key, base);
+  if (!shared || key === "tiktok") return g;
+  return {
+    ...g, setup: [],
+    before: key === "facebook" ? [g.before[0]] : key === "google" ? [g.before[0]] : g.before.map((b) => b.replace(", with the same app", "")),
+    signIn: key === "google" ? [g.signIn[0], "If Google says the app is not verified yet, choose Advanced and continue.", g.signIn[2]] : g.signIn,
+    trouble: [
+      ...(key === "google" ? ["That account manages no Business Profile: they signed in with another Google account.", "A branch is managed by another Google account: connect once with each account.", "Reviews from the last 25 days come in after connecting, then new ones within about 30 minutes."]
+        : [...(key === "instagram" ? g.trouble.slice(0, 2) : []), META_TROUBLE[0], "Connected, but no messages come: disconnect it here, then connect again and leave every permission on."]),
+      "\"Already connected to another clinic\": that page or profile must be disconnected in the other clinic's CRM first.",
+      "\"Not open yet\", or an error about the app itself: it is not something the admin can fix. Ask whoever set up this CRM.",
+    ],
+  };
+}
+
+function ownAppGuide(key: ConnectKey, base: string): Guide {
   switch (key) {
     case "facebook": return {
       label: "Facebook", company: "Facebook", app: "meta",
@@ -144,6 +162,8 @@ export function guideFor(key: ConnectKey, base: string): Guide {
 export interface ConnectState {
   /** the app's keys are saved (or on the server) */
   ready: boolean;
+  /** through the shared connection service: no app of the clinic's own */
+  shared?: boolean;
   /** this platform's connected accounts, as "name (branch)" */
   connected: string[];
   /** those that stopped working, with the reason */
@@ -155,6 +175,7 @@ export interface ConnectState {
 export function opening(g: Guide, s: ConnectState): string {
   if (s.broken.length) return `${g.label} needs to be connected again: ${s.broken.join("; ")}. Press Continue to ${g.company}. Ask me if anything is unclear.`;
   if (s.connected.length) return `${g.label} is connected: ${s.connected.join(", ")}. Press Continue to ${g.company} to add another account, or ask me if messages are not coming in.`;
+  if (s.ready && s.shared) return `Connecting ${g.label} takes about a minute. Press Continue to ${g.company}, sign in, and press Allow. I will do the rest. ${g.signIn[0]}`;
   if (s.ready) return `Your ${g.company} app is ready, so only the sign-in is left. Press Continue to ${g.company}. Before you do: ${g.signIn[0]}`;
   return `I will help you connect ${g.label}. It brings in ${g.brings}. The clinic needs its own free app at ${g.company} first, made once. Start with step 1, and ask me at any point, in Malay or English.`;
 }

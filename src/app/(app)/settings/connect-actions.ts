@@ -51,7 +51,7 @@ export async function askConnectHelper(key: ConnectKey, turns: HelperTurn[], las
     const [accounts, keys] = await Promise.all([listAccounts(), appKeys(guideFor(key, publicBase()).app)]);
     const mine = accounts.filter((a) => a.provider === key), name = (a: (typeof mine)[number]) => `${a.name ?? key} (${clinicOf(a.clinic)?.branch ?? a.clinic})`;
     return { ok: true, ...await helperReply(key, {
-      ready: !!keys, connected: mine.filter((a) => a.status === "active").map(name),
+      ready: !!keys, shared: keys?.from === "service", connected: mine.filter((a) => a.status === "active").map(name),
       broken: mine.filter((a) => a.status !== "active").map((a) => `${name(a)}: ${a.last_error ?? "sign-in ended"}`), error: String(lastError).slice(0, 300),
     }, said) };
   } catch (e) {

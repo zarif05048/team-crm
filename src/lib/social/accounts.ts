@@ -6,6 +6,7 @@ import { seal, unseal } from "./seal";
 import type { SocialClinic, SocialProvider } from "./lines";
 import { refreshTikTokToken } from "./tiktok";
 import { refreshGoogleToken } from "./google";
+import { VIA_SERVICE, isViaService } from "./service";
 
 type Admin = ReturnType<typeof createAdminClient>;
 
@@ -90,6 +91,7 @@ export async function listAccountsWithTokens(
 /** Resolve a working token from an already-fetched channel_accounts row (avoids a duplicate SELECT). */
 export async function accessTokenForRow(admin: Admin, row: TokenAccountRow): Promise<string> {
   if (row.provider === "facebook" || row.provider === "instagram") return unseal(row.access_token);
+  if (row.provider === "google" && !row.refresh_token) { const t = unseal(row.access_token); if (isViaService(t)) return t; }
   const fresh = row.expires_at && Date.parse(row.expires_at) - Date.now() > 10 * 60_000;
   if (fresh) return unseal(row.access_token);
   if (row.provider === "google") return (await renewGoogle(admin, row)) ?? unseal(row.access_token);
@@ -109,6 +111,12 @@ export async function accessTokenFor(provider: SocialProvider, externalId: strin
     throw new Error(`This ${label} is not connected (Settings → Channels).`);
   }
   return accessTokenForRow(admin, row);
+}
+
+/** May the bot thank a reviewer by itself? Through the connection service only
+ *  where the clinic ticked the box (Google's rule); on the clinic's own app, yes. */
+export async function mayThankByItself(externalId: string, admin: Admin = createAdminClient()): Promise<boolean> {
+  return await accessTokenFor("google", externalId, admin).catch(() => "") !== VIA_SERVICE;
 }
 
 /** A Google access token lasts an hour; the renewal token behind it does not

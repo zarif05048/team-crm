@@ -21,7 +21,7 @@ const EXPLAIN = "Why did it not connect, and what do I do now?";
 export function ConnectPanel({ platform, base, app, state, onClose }: {
   platform: ConnectKey; base: string; app: AppStatus; state: ConnectState; onClose: () => void;
 }) {
-  const g = guideFor(platform, base);
+  const g = guideFor(platform, base, state.shared);
   const box = useRef<HTMLDialogElement>(null);
   useEffect(() => { const d = box.current; if (d && !d.open) d.showModal(); }, []);
 
@@ -96,7 +96,7 @@ function Helper({ platform, g, state }: { platform: ConnectKey; g: Guide; state:
         <Input aria-label="Ask the setup helper" placeholder="Ask the setup helper…" maxLength={1000} value={text} onChange={(e) => setText(e.target.value)} />
         <Button type="submit" aria-label="Send" disabled={busy || !text.trim()} className="w-11 shrink-0 px-0"><Send className="h-4 w-4" /></Button>
       </form>
-      <p className="px-4 pb-3 text-xs text-slate-500">Do not type keys, passwords or codes here. Keys go in the boxes.</p>
+      <p className="px-4 pb-3 text-xs text-slate-500">Do not type keys, passwords or codes here.{state.shared ? "" : " Keys go in the boxes."}</p>
     </section>
   );
 }
@@ -123,6 +123,7 @@ function Steps({ platform, g, app, state }: { platform: ConnectKey; g: Guide; ap
   const [error, setError] = useState("");
   const [change, setChange] = useState(false);
   const [clinic, setClinic] = useState("");
+  const [thanks, setThanks] = useState(false);
   const many = BRAND.clinics.length > 1;
 
   const save = () => start(async () => {
@@ -135,7 +136,7 @@ function Steps({ platform, g, app, state }: { platform: ConnectKey; g: Guide; ap
     if (!window.confirm(`Remove the saved ${g.company} keys? New messages will stop coming in until keys are saved again.`)) return;
     start(async () => { const r = await removeAppKeys(g.app).catch(() => ({ ok: false as const, error: "No connection." })); if (r.ok) router.refresh(); else setError(r.error); });
   };
-  const q = new URLSearchParams({ ...(clinic ? { clinic } : {}), ...(platform === "instagram" ? { via: "instagram" } : {}) }).toString();
+  const q = new URLSearchParams({ ...(clinic ? { clinic } : {}), ...(platform === "instagram" ? { via: "instagram" } : {}), ...(thanks ? { thanks: "1" } : {}) }).toString();
   const go = `/api/connect/${platform === "instagram" ? "facebook" : platform}/start${q ? `?${q}` : ""}`;
   const mustChoose = platform === "tiktok" && many && !clinic;
 
@@ -187,12 +188,18 @@ function Steps({ platform, g, app, state }: { platform: ConnectKey; g: Guide; ap
                 </select>
               </label>
             )}
+            {state.shared && platform === "google" && (
+              <label className="flex items-start gap-3 text-sm text-slate-700">
+                <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0" checked={thanks} onChange={(e) => setThanks(e.target.checked)} />
+                <span>Let {BRAND.bot || "the bot"} thank 4 and 5 star reviews by itself. The thank-you is public on Google. Without this, it only writes a draft for staff.</span>
+              </label>
+            )}
             {mustChoose ? <Button disabled className="self-start">Continue to {g.company}</Button> : (
               // a plain link: it leaves for the company's own sign-in page
               <a href={go} className="inline-flex h-10 items-center gap-2 self-start rounded-lg bg-brand-600 px-4 text-sm font-medium text-white hover:bg-brand-700">Continue to {g.company} <ArrowRight className="h-4 w-4" /></a>
             )}
           </div>
-          <details className="group rounded-xl border border-slate-200">
+          {!state.shared && <details className="group rounded-xl border border-slate-200">
             <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-4 text-sm font-medium"><Check className="h-4 w-4 text-emerald-600" /><span className="flex-1">The clinic&apos;s {g.company} app is set up</span><ChevronDown className="h-4 w-4 text-slate-500 group-open:rotate-180" /></summary>
             <div className="flex flex-col gap-5 border-t border-slate-100 p-4">
               <p className="break-all text-sm text-slate-600">{g.fields.id}: {app.id}</p>
@@ -206,7 +213,7 @@ function Steps({ platform, g, app, state }: { platform: ConnectKey; g: Guide; ap
                 )}
               {list}
             </div>
-          </details>
+          </details>}
         </>
       ) : (
         <>

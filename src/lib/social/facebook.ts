@@ -2,6 +2,7 @@
 // the webhook subscriptions. Graph API, the same Meta app as the WhatsApp line.
 import { appKeys, needKeys, whatsappAppId } from "./apps";
 import { verifyToken } from "./seal";
+import { askService, serviceSignIn } from "./service";
 
 const GRAPH = "https://graph.facebook.com";
 const version = () => process.env.WHATSAPP_API_VERSION || "v21.0";
@@ -38,6 +39,7 @@ async function graph<T>(path: string, init?: RequestInit & { query?: Record<stri
 
 export async function facebookAuthorizeUrl(redirectUri: string, state: string): Promise<string> {
   const app = await meta(true);
+  if (app.from === "service") return serviceSignIn("meta", state);
   const u = new URL(`https://www.facebook.com/${version()}/dialog/oauth`);
   u.searchParams.set("client_id", app.id);
   u.searchParams.set("redirect_uri", redirectUri);
@@ -55,6 +57,7 @@ export interface FbPage { id: string; name: string; accessToken: string }
  *  itself is not kept. */
 export async function facebookPagesFromCode(code: string, redirectUri: string): Promise<FbPage[]> {
   const app = await meta(true);
+  if (app.from === "service") return (await askService<{ pages: FbPage[] }>("/api/exchange", { company: "meta", code })).pages;
   const short = await graph<{ access_token: string }>("oauth/access_token", {
     query: { client_id: app.id, client_secret: app.secret, redirect_uri: redirectUri, code },
   });
@@ -83,6 +86,12 @@ export async function facebookPagesFromCode(code: string, redirectUri: string): 
   return list.map((p) => ({ id: p.id, name: p.name, accessToken: p.access_token }));
 }
 
+/** Connected through the service: have it hand this page's (or its Instagram's)
+ *  messages to this CRM. The page's own token proves it is this clinic's. */
+export async function claimPage(provider: "facebook" | "instagram", id: string, name: string, pageToken: string): Promise<void> {
+  if ((await meta()).from === "service") await askService("/api/link", { provider, id, name, token: pageToken });
+}
+
 /** Have Meta send this page's messages to the app (the page's own switch). */
 export async function subscribePage(pageId: string, pageToken: string): Promise<void> {
   await graph(`${pageId}/subscribed_apps`, { method: "POST", query: { subscribed_fields: PAGE_FIELDS, access_token: pageToken } });
@@ -95,6 +104,7 @@ export async function unsubscribePage(pageId: string, pageToken: string): Promis
  *  repeating it is harmless). Meta calls the URL back with the verify token. */
 export async function ensurePageWebhook(callbackUrl: string): Promise<void> {
   const app = await meta(), verify = verifyToken();
+  if (app.from === "service") return;   // the service has its own
   await graph(`${app.id}/subscriptions`, {
     method: "POST",
     query: {
@@ -107,6 +117,7 @@ export async function ensurePageWebhook(callbackUrl: string): Promise<void> {
 /** Point the app's Instagram webhook at this CRM (comments + DMs). */
 export async function ensureInstagramWebhook(callbackUrl: string): Promise<void> {
   const app = await meta(), verify = verifyToken();
+  if (app.from === "service") return;   // the service has its own
   await graph(`${app.id}/subscriptions`, {
     method: "POST",
     query: {

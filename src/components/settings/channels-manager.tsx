@@ -114,12 +114,12 @@ export function ChannelsManager({ channels, apps, base, notice }: {
       <p className="border-t border-slate-100 px-4 py-3 text-xs leading-relaxed text-slate-500">
         You can answer for 24 hours after a person&apos;s last message on Facebook and Instagram, and 48 hours on TikTok. A comment gets one private
         message within 7 days, or a public reply any time. New Google reviews arrive within about 30 minutes, and a reply is public.{" "}
-        {BRAND.bot || "The bot"} thanks 4 and 5 star reviews, and only drafts a reply for lower ones, as a note for staff to check.
+        {BRAND.bot || "The bot"} thanks 4 and 5 star reviews{apps.google.from === "service" ? " if you allowed it when connecting" : ""}, and only drafts a reply for lower ones, as a note for staff to check.
       </p>
       {open && (
         <ConnectPanel key={open} platform={open} base={base} app={apps[APP[open]]} onClose={() => { setOpen(null); setError(""); }}
           state={{
-            ready: apps[APP[open]].ready, error,
+            ready: apps[APP[open]].ready, shared: apps[APP[open]].from === "service", error,
             connected: channels.filter((c) => c.provider === open && c.status === "active").map((c) => `${c.name ?? LABEL[open]} (${branchOf(c)})`),
             broken: channels.filter((c) => c.provider === open && c.status !== "active").map((c) => `${c.name ?? LABEL[open]} (${branchOf(c)})${c.last_error ? `, ${c.last_error}` : ""}`),
           }} />

@@ -1,7 +1,7 @@
 import { branchesText } from "@/lib/brand";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { adminId, backToSettings, callbackUrl, chosenBranch, webhookUrl } from "@/lib/social/connect";
-import { ensureInstagramWebhook, ensurePageWebhook, facebookPagesFromCode, fetchLinkedInstagram, subscribePage } from "@/lib/social/facebook";
+import { claimPage, ensureInstagramWebhook, ensurePageWebhook, facebookPagesFromCode, fetchLinkedInstagram, subscribePage } from "@/lib/social/facebook";
 import { assignBranches } from "@/lib/social/connect-guide";
 import { saveAccount } from "@/lib/social/accounts";
 import { CLINICS, clinicFromName } from "@/lib/social/lines";
@@ -37,6 +37,7 @@ export async function GET(request: Request) {
     for (const { item: page, clinic } of assignBranches(pages, clinicFromName, chosenBranch(state.clinic))) {
       if (!clinic) { skipped.push(page.name); continue; }
       try {
+        await claimPage("facebook", page.id, page.name, page.accessToken);
         await subscribePage(page.id, page.accessToken);
         await saveAccount(admin, {
           provider: "facebook", externalId: page.id, clinic, name: page.name, accessToken: page.accessToken, connectedBy: uid,
@@ -47,6 +48,7 @@ export async function GET(request: Request) {
         if (ig) {
           const igLabel = ig.username ? `@${ig.username}` : (ig.name || page.name);
           try {
+            await claimPage("instagram", ig.id, igLabel, page.accessToken);
             await saveAccount(admin, {
               provider: "instagram", externalId: ig.id, clinic, name: igLabel, accessToken: page.accessToken, connectedBy: uid,
             });

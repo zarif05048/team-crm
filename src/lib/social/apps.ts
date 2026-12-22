@@ -3,13 +3,18 @@
 // they are there (Klinik Hijraa's), otherwise from what an admin saved in
 // Settings → Channels (table channel_apps, the secret sealed). A key never
 // goes to the browser.
+//
+// A clinic with no app of its own can connect Facebook, Instagram and Google
+// through the shared connection service (./service): "from" then says so, and
+// there is no id or secret here.
 import { createAdminClient } from "@/lib/supabase/admin";
 import { BRAND } from "../brand";
 import { seal, unseal } from "./seal";
+import { service } from "./service";
 
 export type AppKind = "meta" | "google" | "tiktok";
 export const APP_KINDS: AppKind[] = ["meta", "google", "tiktok"];
-export interface AppKeys { id: string; secret: string; configId: string; from: "server" | "crm" }
+export interface AppKeys { id: string; secret: string; configId: string; from: "server" | "crm" | "service" }
 
 /* Klinik Hijraa has two Meta apps (owner, 12 Nov 2026): "Team CRM" carries the
    WhatsApp line, and "Hijraa Pages Inbox" the Facebook pages — a separate app,
@@ -43,12 +48,12 @@ const KEEP_MS = 60_000, KEEP_NONE_MS = 15_000;
 export async function appKeys(kind: AppKind, fresh = false): Promise<AppKeys | null> {
   const own = serverKeys(kind);
   if (own) return own;
-  const hit = cache.get(kind);
+  const hit = cache.get(kind), shared: AppKeys | null = kind !== "tiktok" && service() ? { id: "", secret: "", configId: "", from: "service" } : null;
   if (!fresh && hit && Date.now() - hit.at < (hit.keys ? KEEP_MS : KEEP_NONE_MS)) return hit.keys;
   const { data, error } = await createAdminClient().from("channel_apps").select("provider, app_id, secret, config_id").eq("provider", kind).maybeSingle();
-  if (error) { console.error("[social] channel_apps:", error.message); return hit?.keys ?? null; }
+  if (error) { console.error("[social] channel_apps:", error.message); return hit?.keys ?? shared; }
   const row = data as Row | null;
-  const keys: AppKeys | null = row ? { id: row.app_id, secret: unseal(row.secret), configId: row.config_id ?? "", from: "crm" } : null;
+  const keys: AppKeys | null = row ? { id: row.app_id, secret: unseal(row.secret), configId: row.config_id ?? "", from: "crm" } : shared;
   cache.set(kind, { at: Date.now(), keys });
   return keys;
 }
@@ -62,7 +67,7 @@ export async function needKeys(kind: AppKind, fresh = false): Promise<AppKeys> {
 }
 
 /** What the Settings screen shows: is it set up, where, and the app's id — never a secret. */
-export interface AppStatus { ready: boolean; from: "server" | "crm" | null; id: string }
+export interface AppStatus { ready: boolean; from: AppKeys["from"] | null; id: string }
 export async function appStatuses(): Promise<Record<AppKind, AppStatus>> {
   const out = {} as Record<AppKind, AppStatus>;
   await Promise.all(APP_KINDS.map(async (kind) => {

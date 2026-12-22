@@ -17,6 +17,8 @@ export type SocialPayload =
       publicReply?: boolean;
       /** post comments only: the BOT's answer — sent privately AND posted under the comment */
       alsoPublic?: boolean;
+      /** Google reviews only: the bot posts this by itself */
+      auto?: boolean;
     }
   | { kind: "image"; link: string; caption?: string };
 
@@ -60,7 +62,7 @@ export async function sendSocial(phoneNumberId: string, to: string, payload: Soc
     const text = payload.body.trim().slice(0, s.maxText);
     if (!text) return { ok: false, error: "Message is empty." };
     try {
-      await replyToGoogleReview(token, line.externalId, target, text);
+      await replyToGoogleReview(token, line.externalId, target, text, payload.auto === true);
     } catch (e) {
       const err = e as Error & { reconnect?: boolean };
       if (err.reconnect) await noteAccountError("google", line.externalId, err.message, true);

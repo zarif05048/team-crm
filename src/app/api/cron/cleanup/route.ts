@@ -4,7 +4,7 @@ import { authorizeCron, logCronRun } from "@/lib/cron-auth";
 import { moveUnansweredFollowUpsAll } from "@/lib/pipeline-no-response";
 import { malaysiaDate } from "@/lib/pipeline-follow-up";
 import { renewAllTikTok } from "@/lib/social/accounts";
-import { syncGoogleReviews } from "@/lib/social/reviews";
+import { removeOldServiceReviews, syncGoogleReviews } from "@/lib/social/reviews";
 import { runBotReply } from "@/lib/ai/bot";
 
 // Node runtime (service-role client) and never cached.
@@ -73,6 +73,7 @@ async function runCleanup(request: Request) {
     const r = await syncGoogleReviews(sb);
     for (const t of r.triggers) await runBotReply(t);
     googleReviews = { seen: r.seen, failed: r.failed.length };
+    await removeOldServiceReviews(sb);
   } catch (e) {
     googleReviews = { seen: 0, failed: 0, error: e instanceof Error ? e.message : String(e) };
   }

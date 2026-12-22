@@ -73,6 +73,8 @@ export function kit(settings) {
     `CMS_URL=${cms}`, "CMS_REMINDER_TOKEN=",
     "# this clinic's own OpenRouter account",
     "OPENROUTER_API_KEY=",
+    "# the shared connection service, so Facebook, Instagram and Google connect with one sign-in (docs/NEW_BRAND.md); empty: the clinic makes its own apps",
+    "CONNECT_URL=", "CONNECT_KEY=",
     "# made for this clinic; leave as they are",
     `CRON_SECRET=${secret()}`, `CHANNEL_TOKEN_KEY=${secret()}`, `PUSH_NOTIFY_SECRET=${push}`,
     `NEXT_PUBLIC_VAPID_PUBLIC_KEY=${ec.getPublicKey("base64url")}`, `VAPID_PRIVATE_KEY=${ec.getPrivateKey("base64url")}`, `VAPID_SUBJECT=${crm}`,

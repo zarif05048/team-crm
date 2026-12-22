@@ -30,6 +30,7 @@ const bot=load('src/lib/ai/bot.ts',name=>{
   if(name==='@/lib/webchat')return{webClinicOf:()=>null};
   if(name==='@/lib/social/lines')return{socialLineOf:()=>null,socialChatNote:()=>null};
   if(name==='@/lib/social/send')return{sendSocial:async()=>({ok:true})};
+  if(name==='@/lib/social/accounts')return{mayThankByItself:async()=>true};
   if(name==='./bot-rules')return{botRules:async()=>({text:'',flyers:[]}),botRulesSection:async()=>'',houseCallBlocked:()=>false,HOUSE_CALL_REFUSAL:'refused'};
   if(['@/lib/supabase/admin','@/lib/whatsapp/send','./pricing','./roster','./model','./conversation-context'].includes(name))return{};
   throw Error('Unexpected import '+name);
@@ -43,7 +44,7 @@ const actions=load('src/app/(app)/inbox/[id]/actions.ts',name=>{
   if(name==='@/lib/supabase/admin')return{createAdminClient:()=>db};
   if(name==='@/lib/sheets/tca')return tca;
   if(name==='@/lib/data/conversations')return{WEIGHT_LOSS_TAG:'weight-loss',MINOR_SURGERY_TAG:'minor-surgery',PIPELINES:pipelines.PIPELINES,isPipelineKey:pipelines.isPipelineKey};
-  if(['@/lib/whatsapp/send','@/lib/types','@/lib/webchat','@/lib/social/lines','@/lib/social/send'].includes(name))return{};
+  if(['@/lib/whatsapp/send','@/lib/types','@/lib/webchat','@/lib/social/lines','@/lib/social/send','@/lib/social/accounts'].includes(name))return{};
   throw Error('Unexpected action import '+name);
 });
 const result=await actions.module.exports.addTcaEntry('test-conversation',{patientName:'TEST',procedure:'synthetic',branch:'Paka',date:'2026-10-26'});

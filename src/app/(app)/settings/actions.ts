@@ -155,6 +155,12 @@ export async function disconnectChannel(id: string): Promise<AdminState> {
       await unsubscribePage(acc.external_id, await accessTokenFor("facebook", acc.external_id, admin));
     } catch (e) { console.warn("[settings] unsubscribe page:", (e as Error).message); }
   }
+  // through the connection service: it stops handing this account's messages on
+  const { askService, service } = await import("@/lib/social/service");
+  if (service() && acc.provider !== "tiktok") {
+    try { await askService("/api/unlink", { provider: acc.provider, id: acc.external_id }); }
+    catch (e) { console.error("[settings] unlink:", (e as Error).message); return { ok: false, error: "The connection service did not answer, so nothing was disconnected. Please try again." }; }
+  }
   const { error } = await admin.from("channel_accounts").delete().eq("id", id);
   if (error) return { ok: false, error: error.message };
   return { ok: true };

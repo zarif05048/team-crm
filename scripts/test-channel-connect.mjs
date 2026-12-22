@@ -119,4 +119,38 @@ await check("the helper reads the screen's own steps and this clinic's addresses
   const G = c.at("lib/social/connect-guide.ts");
   for (const k of G.CONNECT_KEYS) { const g = G.guideFor(k, "https://b"); assert(g.setup.some((s) => s.copy?.some((x) => x.value === `https://b/api/connect/${k === "instagram" ? "facebook" : k}/callback`)), k); assert(existsSync(join(ROOT, `src/app/api/connect/${k === "instagram" ? "facebook" : k}/callback/route.ts`))); }
 });
+/* The shared connection service (lib/social/service.ts); its whole way round is tested in the service's own folder. */
+const SHARED = { ...SIHAT, CONNECT_URL: "https://connect.example", CONNECT_KEY: "SIHAT.k3y" };
+const signed = (key, text) => crypto.createHmac("sha256", key).update(text).digest("base64url");
+await check("with the shared service, Connect goes there with a signed ticket; the clinic's own app comes first", async () => {
+  const c = crm(SHARED), act = c.at("app/(app)/settings/connect-actions.ts"), u = new URL((await c.start("facebook", "?clinic=kerteh")).to);
+  assert.equal(u.origin + u.pathname, "https://connect.example/start");
+  const [ticket, mac] = u.searchParams.get("ticket").split("."); assert.equal(mac, signed("SIHAT.k3y", ticket));
+  const t = JSON.parse(Buffer.from(ticket, "base64url").toString()); assert.equal(t.c, "SIHAT"); assert.equal(t.p, "meta"); assert(t.exp * 1000 - Date.now() <= 300_000);
+  assert(!u.href.includes("k3y"), "the key itself is never sent");
+  assert.match(decodeURIComponent((await c.start("tiktok", "?clinic=kemaman")).to), /channel_error=TikTok/, "TikTok still needs the clinic's own app");
+  await act.saveAppKeys("meta", META); assert.equal(new URL((await c.start("facebook")).to).hostname, "www.facebook.com");
+});
+await check("no settings, or another clinic's key: the service is not used at all", () => {
+  for (const env of [SIHAT, { ...SHARED, CONNECT_KEY: "BESUT.k3y" }, { ...SHARED, CONNECT_KEY: "" }, { ...SHARED, CONNECT_URL: "http://connect.example", NODE_ENV: "production" }]) assert.equal(crm(env).at("lib/social/service.ts").service(), null);
+});
+await check("only the service's own fresh signature opens the CRM's door", () => {
+  const S = crm(SHARED).at("lib/social/service.ts"), P = "/api/webhooks/connect", at = String(Math.floor(Date.now() / 1000)), old = String(Number(at) - 400);
+  const h = (t, key, body = "{}") => new Headers({ "x-connect-time": t, "x-connect-signature": signed(key, `${t}.${P}.${body}`) });
+  assert.equal(S.sentByService(P, "{}", h(at, "SIHAT.k3y")), true);
+  for (const x of [h(at, "SIHAT.other"), h(old, "SIHAT.k3y"), h(at, "SIHAT.k3y", "[]"), new Headers()]) assert.equal(S.sentByService(P, "{}", x), false);
+  assert.equal(crm(SIHAT).at("lib/social/service.ts").sentByService(P, "{}", h(at, "")), false, "a CRM without the service takes nothing there");
+  assert.match(readFileSync(join(ROOT, "src/app/api/webhooks/connect/route.ts"), "utf8"), /if \(!sentByService\([^\n]*status: 401/);
+});
+await check("shared: no app steps on screen or from the helper", async () => {
+  const c = crm(SHARED), G = c.at("lib/social/connect-guide.ts");
+  for (const k of ["facebook", "instagram", "google"]) assert.equal(G.guideFor(k, "https://b", true).setup.length, 0, k);
+  assert(G.guideFor("tiktok", "https://b", false).setup.length > 0);
+  await c.at("app/(app)/settings/connect-actions.ts").askConnectHelper("google", [{ from: "admin", text: "what do I do" }]);
+  const sys = c.ai[0].system[0].text; assert(!/console\.cloud\.google|Client secret/i.test(sys)); assert(!sys.includes("k3y"));
+});
+await check("a Google profile through the service is thanked by itself only where the clinic said yes", async () => {
+  const c = crm(SHARED), S = c.at("lib/social/service.ts"); assert.equal(S.isViaService(S.VIA_SERVICE), true); assert.notEqual(S.VIA_SERVICE, S.VIA_SERVICE_THANKS);
+  assert.equal(await crm(SIHAT).at("lib/social/accounts.ts").mayThankByItself("accounts/1/locations/1"), true, "a clinic's own app is unchanged");
+});
 console.log(`All ${n} channel-connect checks passed.`);
