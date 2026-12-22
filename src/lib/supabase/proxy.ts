@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { DAY_COOKIE, dayPassOk } from "@/lib/cms-pass";
 
 /** Public routes that do NOT require a logged-in user. */
 const PUBLIC_PATHS = ["/login", "/auth"];
@@ -42,10 +43,27 @@ export async function updateSession(request: NextRequest) {
   // so getClaims verifies the JWT here and still refreshes an expiring
   // session into the cookies. Pages and actions keep their own getUser.
   const { data: claimsData } = await supabase.auth.getClaims();
-  const user = claimsData?.claims ?? null;
+  const claims = claimsData?.claims ?? null;
 
   const path = request.nextUrl.pathname;
   const isPublic = PUBLIC_PATHS.some((p) => path.startsWith(p));
+
+  // Signed in from the clinic CMS: good for one day (lib/cms-pass.ts), then the
+  // session is dropped here and they come back through the CMS.
+  const dayOver =
+    !!claims?.app_metadata?.cms_sid &&
+    !dayPassOk(request.cookies.get(DAY_COOKIE)?.value, String(claims.sub));
+  if (dayOver && !isPublic) {
+    const url = request.nextUrl.clone();
+    url.pathname = "/login";
+    url.search = "?cms=again";
+    const res = NextResponse.redirect(url);
+    for (const { name } of request.cookies.getAll()) {
+      if (name.startsWith("sb-") || name === DAY_COOKIE) res.cookies.delete(name);
+    }
+    return res;
+  }
+  const user = dayOver ? null : claims;
 
   if (!user && !isPublic) {
     const url = request.nextUrl.clone();
@@ -54,7 +72,8 @@ export async function updateSession(request: NextRequest) {
   }
 
   // Logged-in users hitting /login go to the inbox.
-  if (user && path === "/login") {
+  // (?cms=… is a message for an account the CRM turned away: show it.)
+  if (user && path === "/login" && !request.nextUrl.searchParams.has("cms")) {
     const url = request.nextUrl.clone();
     url.pathname = "/inbox";
     return NextResponse.redirect(url);

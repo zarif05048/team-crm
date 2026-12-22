@@ -27,7 +27,7 @@ deploys everything; explain external steps in plain language.
 ## Status: MVP COMPLETE & LIVE (7-day build finished)
 
 All features built, tested live, deployed:
-- Auth (first signup = admin), roles (admin/agent), route protection
+- Auth (accounts made by an admin or the clinic CMS), roles (admin/agent), route protection
 - WhatsApp **inbound** webhook + **outbound** send (official Meta Cloud API)
 - Live realtime shared inbox (Supabase Realtime)
 - Collaboration: assignment, internal notes + @mentions, open/close status
@@ -359,6 +359,25 @@ Owner: "can connect google review with crm". Same design as Facebook (lib/social
   forbids confirming anyone is a patient, naming doctors, or any health detail.
   Staff reply = public reply under the review (sending again replaces it).
 - Tests: `scripts/test-social-channels.mjs` (Google reviews section).
+
+## Opened from the clinic CMS; one CRM per clinic business (2026-12-22)
+
+Owner: "different brand able to have similar marketing crm, where they can have
+their own bots", reached from the CMS (Admin -> Operation -> Marketing -> CRM).
+
+- **Every clinic business runs this same code on its OWN Vercel project and its
+  OWN Supabase project.** Never one shared database with a brand column: a bot
+  PC holds the service-role key, and 20+ server files use it past RLS.
+- **Sign-in**: the CMS opens `/auth/cms?pass=...`, a one-minute note signed with
+  a key derived from `CMS_REMINDER_TOKEN` (`lib/cms-pass.ts`; written by
+  klinik-hijraa-cms `server/src/crm.js`). The account is
+  `cms-<business>-<staff id>@cms.invalid`, trusted only when its app_metadata
+  carries the same `cms_sid`. The CMS decides admin/agent on every visit.
+  Someone already signed in with their own e-mail stays on that account.
+- That session lasts 24 h (`crm_cms_day` cookie, checked in `proxy.ts`), so a
+  person who loses the CMS loses the CRM within a day.
+- No public sign-up: admins add members in Settings, or the CMS sends them.
+- Test: `scripts/test-cms-pass.mjs` (in the ship checks).
 
 ## Bot provider: OpenRouter (2026-10-27)
 

@@ -54,15 +54,18 @@ export const getCachedProfiles = unstable_cache(
     const admin = createAdminClient();
     const { data, error } = await admin
       .from("profiles")
-      .select("id, email, full_name, role, created_at")
+      .select("*")
       .order("full_name", { ascending: true });
     if (error) {
       console.error("[cache] profiles:", error.message);
       return [];
     }
-    return (data as Profile[]) ?? [];
+    // `approved`: a column newer databases have; ignored where it is missing
+    return ((data as (Profile & { approved?: boolean })[]) ?? [])
+      .filter((p) => p.approved !== false)
+      .map(({ id, email, full_name, role, created_at }) => ({ id, email, full_name, role, created_at }));
   },
-  ["crm-lookup-profiles-v1"],
+  ["crm-lookup-profiles-v2"],
   { revalidate: LOOKUP_TTL_SECONDS, tags: [CACHE_TAGS.team] },
 );
 

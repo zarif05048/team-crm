@@ -11,7 +11,7 @@ export default async function AppLayout({
 }) {
   const profile = await getCurrentProfile();
   // Profile is created by a DB trigger on signup; if missing or signed out, bounce.
-  if (!profile) redirect("/login");
+  if (!profile) redirect("/login?cms=none");
 
   return (
     <>

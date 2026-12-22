@@ -51,6 +51,8 @@ export async function createMember(
     .from("profiles")
     .update({ full_name: fullName.trim(), role })
     .eq("id", data.user.id);
+  // a column newer databases have; ignored where it is missing
+  await admin.from("profiles").update({ approved: true }).eq("id", data.user.id);
   invalidateLookupCache(CACHE_TAGS.team);
   return { ok: true };
 }

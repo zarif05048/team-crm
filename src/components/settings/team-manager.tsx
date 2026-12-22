@@ -11,6 +11,7 @@ import {
   updateMemberRole,
   removeMember,
 } from "@/app/(app)/settings/actions";
+import { isCmsAccount } from "@/lib/cms-account";
 import type { Profile, Role } from "@/lib/types";
 
 type Member = Pick<Profile, "id" | "full_name" | "email" | "role">;
@@ -133,6 +134,7 @@ export function TeamManager({
       <ul className="divide-y divide-slate-100">
         {members.map((m) => {
           const isSelf = m.id === currentUserId;
+          const viaCms = isCmsAccount(m.email);
           return (
             <li key={m.id} className="flex items-center gap-3 px-4 py-3">
               <Avatar name={m.full_name ?? m.email} className="h-9 w-9" />
@@ -143,11 +145,14 @@ export function TeamManager({
                     <span className="ml-1 text-xs text-slate-400">(you)</span>
                   )}
                 </p>
-                <p className="truncate text-xs text-slate-400">{m.email}</p>
+                <p className="truncate text-xs text-slate-400">
+                  {viaCms ? "Signs in from the clinic CMS" : m.email}
+                </p>
               </div>
               <select
                 value={m.role}
-                disabled={pending || isSelf}
+                disabled={pending || isSelf || viaCms}
+                title={viaCms ? "Set by their role in the CMS" : undefined}
                 onChange={(e) => changeRole(m.id, e.target.value as Role)}
                 className="h-8 rounded-lg border border-slate-300 bg-surface px-2 text-sm text-slate-700 disabled:opacity-50"
               >

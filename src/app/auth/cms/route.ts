@@ -1,0 +1,78 @@
+import { NextResponse, type NextRequest } from "next/server";
+import { cookies } from "next/headers";
+import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { CACHE_TAGS, invalidateLookupCache } from "@/lib/data/cache";
+import { cmsEmail } from "@/lib/cms-account";
+import { DAY_COOKIE, DAY_SECONDS, dayPass, readCmsPass } from "@/lib/cms-pass";
+
+/**
+ * GET /auth/cms?pass=… — "Open CRM" in the clinic CMS (lib/cms-pass.ts).
+ * Finds or makes the staff member's account, signs this browser in to it and
+ * goes to the inbox. No e-mail is sent and no password exists.
+ */
+export async function GET(request: NextRequest) {
+  const go = (path: string) => {
+    const res = NextResponse.redirect(new URL(path, request.url));
+    res.headers.set("Cache-Control", "no-store");
+    res.headers.set("Referrer-Policy", "no-referrer");
+    return res;
+  };
+  const pass = readCmsPass(request.nextUrl.searchParams.get("pass"));
+  if (!pass) return go("/login?cms=expired");
+
+  const supabase = await createClient();
+  // Someone already using the CRM with their own e-mail here stays themselves:
+  // their name is on their chats and notes.
+  const { data: now } = await supabase.auth.getClaims();
+  if (now?.claims && !now.claims.app_metadata?.cms_sid) return go("/inbox");
+
+  const admin = createAdminClient();
+  const email = cmsEmail(pass.sid);
+  const { error: makeError } = await admin.auth.admin.createUser({
+    email,
+    email_confirm: true,
+    user_metadata: { full_name: pass.name },
+    app_metadata: { cms_sid: pass.sid },
+  });
+  if (makeError && makeError.code !== "email_exists") {
+    console.error("[cms sign-in] account:", makeError.message);
+    return go("/login?cms=failed");
+  }
+  const { data: link, error: linkError } = await admin.auth.admin.generateLink({ type: "magiclink", email });
+  // app_metadata is writable only with the service key: an account that merely
+  // has this address, made any other way, is never handed a clinic sign-in.
+  if (linkError || !link.user || link.user.app_metadata?.cms_sid !== pass.sid) {
+    console.error("[cms sign-in] link:", linkError?.message ?? "account not made by the CMS");
+    return go("/login?cms=failed");
+  }
+  // the CMS decides who is an admin, each time they come
+  const { error: profileError } = await admin
+    .from("profiles")
+    .update({ full_name: pass.name, role: pass.role })
+    .eq("id", link.user.id);
+  if (profileError) {
+    console.error("[cms sign-in] profile:", profileError.message);
+    return go("/login?cms=failed");
+  }
+  // a column newer databases have; ignored where it is missing
+  await admin.from("profiles").update({ approved: true }).eq("id", link.user.id);
+  invalidateLookupCache(CACHE_TAGS.team);
+
+  const { error: signInError } = await supabase.auth.verifyOtp({
+    type: "magiclink",
+    token_hash: link.properties.hashed_token,
+  });
+  if (signInError) {
+    console.error("[cms sign-in] session:", signInError.message);
+    return go("/login?cms=failed");
+  }
+  (await cookies()).set(DAY_COOKIE, dayPass(link.user.id), {
+    httpOnly: true,
+    secure: request.nextUrl.protocol === "https:",
+    sameSite: "lax",
+    path: "/",
+    maxAge: DAY_SECONDS,
+  });
+  return go("/inbox");
+}
