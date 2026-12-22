@@ -357,6 +357,20 @@ await check("a comment Facebook sends without a name still reaches staff, in its
   eq([admin.rows.conversations.length, admin.rows.messages.length, admin.rows.messages[0].wa_message_id], [2, 2, "fbc:PAGE1_9_c1"]);
 });
 
+await check("a comment Facebook sends without its words or its writer is completed by asking for it", () => {
+  const [bare] = E.parseFacebookWebhook(feed(comment({ from: undefined, message: undefined })), APP);
+  eq([bare.nameless, bare.wordless, bare.messageId], [true, true, "PAGE1_9_c1"]);
+  const words = E.completeComment(bare, { message: "Buka pukul berapa?" });
+  eq([words.body, words.type, words.userId, words.nameless, "wordless" in words], ["Buka pukul berapa?", "text", "cPAGE1_9_c1", true, false]);
+  const named = E.completeComment(bare, { message: "Hai", from: { id: "U5", name: "Ali" } });
+  eq([named.userId, named.userName, "nameless" in named], ["U5", "Ali", false]);
+  assert.equal(E.completeComment(bare, { message: "Salam", from: { id: "PAGE1" } }), null, "the page's own comment");
+  assert.equal(E.completeComment(bare, {}), null, "a sticker: nothing to read");
+  assert.equal(E.completeComment(bare, null).body, "💬 Comment — open Facebook to read it", "Facebook would not say: kept all the same");
+  const [full] = E.parseFacebookWebhook(feed(comment({})), APP);
+  assert.equal(E.completeComment(full, null), full);
+});
+
 await check("which comments the bot answers: questions and the clinic's services, not tags or 'mantap'", () => {
   for (const yes of ["Berapa harga sunat?", "harga brp", "nak tanya pasal kurus", "PM", "Ada slot hari sabtu", "How much for the scan", "Buka pukul berapa", "info pakej pls"]) {
     assert.equal(L.isEnquiryComment(yes), true, yes);

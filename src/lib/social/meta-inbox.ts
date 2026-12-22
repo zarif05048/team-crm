@@ -4,10 +4,10 @@
 import { after } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { runBotReply, type BotTrigger } from "@/lib/ai/bot";
-import { parseFacebookWebhook, parseInstagramWebhook, parseTakenBack, type FbWebhookBody, type IgWebhookBody } from "./events";
+import { completeComment, parseFacebookWebhook, parseInstagramWebhook, parseTakenBack, type FbWebhookBody, type IgWebhookBody } from "./events";
 import { accessTokenFor, findAccount, type ChannelAccount } from "./accounts";
 import { ingestSocialEvent, removeTakenBack } from "./ingest";
-import { facebookUserName, instagramMediaPermalink, instagramUserName } from "./facebook";
+import { facebookComment, facebookUserName, instagramMediaPermalink, instagramUserName } from "./facebook";
 
 export type MetaBody = FbWebhookBody & IgWebhookBody;
 
@@ -19,13 +19,20 @@ export async function takeMetaMessages(body: MetaBody, appIds: string[]): Promis
   const events = body.object === "instagram"
     ? parseInstagramWebhook(body, appIds)
     : parseFacebookWebhook(body, appIds);
-  for (const ev of events) {
+  for (const came of events) {
+    let ev = came;
     const isIg = ev.provider === "instagram" || ev.provider === "igcomments";
     const accountProvider = isIg ? "instagram" : "facebook";
     const key = `${accountProvider}:${ev.accountId}`;
     if (!accounts.has(key)) accounts.set(key, await findAccount(admin, accountProvider, ev.accountId));
     const acc = accounts.get(key);
     if (!acc) continue;   // a page / Instagram account that is not connected here
+    if (ev.provider === "fbcomments" && (ev.nameless || ev.wordless)) {
+      const token = await accessTokenFor("facebook", acc.external_id, admin).catch(() => null);
+      const whole = completeComment(ev, token ? await facebookComment(ev.messageId, token) : null);
+      if (!whole) continue;
+      ev = whole;
+    }
     // Extra self-reply guard for IG comments: skip if commenter handle matches our own @username
     if (ev.provider === "igcomments" && ev.userName && acc.name) {
       if (ev.userName.toLowerCase() === acc.name.replace(/^@/, "").toLowerCase()) continue;

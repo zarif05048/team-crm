@@ -1,5 +1,6 @@
 // Facebook pages: Messenger send, the connect (Facebook Login) exchange, and
 // the webhook subscriptions. Graph API, the same Meta app as the WhatsApp line.
+import type { FbComment } from "./events";
 import { appKeys, needKeys, whatsappAppId } from "./apps";
 import { verifyToken } from "./seal";
 import { askService, serviceSignIn } from "./service";
@@ -181,6 +182,16 @@ export async function facebookUserName(psid: string, pageToken: string): Promise
     });
     return c.data?.flatMap((x) => x.participants?.data ?? []).find((x) => x.id === psid)?.name?.trim() || null;
   } catch { return null; }
+}
+
+/** A comment by its id: its words, its picture and, when Facebook says, who wrote it. */
+export async function facebookComment(commentId: string, pageToken: string): Promise<FbComment | null> {
+  try {
+    return await graph<FbComment>(commentId, { query: { fields: "message,from,attachment", access_token: pageToken } });
+  } catch (e) {
+    console.error("[facebook] comment not readable:", (e as Error).message);
+    return null;
+  }
 }
 
 export interface FbSendResult { ok: boolean; messageId?: string; error?: string; reconnect?: boolean }
