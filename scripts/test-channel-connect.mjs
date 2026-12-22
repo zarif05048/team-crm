@@ -128,7 +128,7 @@ await check("with the shared service, Connect goes there with a signed ticket; t
   const [ticket, mac] = u.searchParams.get("ticket").split("."); assert.equal(mac, signed("SIHAT.k3y", ticket));
   const t = JSON.parse(Buffer.from(ticket, "base64url").toString()); assert.equal(t.c, "SIHAT"); assert.equal(t.p, "meta"); assert(t.exp * 1000 - Date.now() <= 300_000);
   assert(!u.href.includes("k3y"), "the key itself is never sent");
-  assert.match(decodeURIComponent((await c.start("tiktok", "?clinic=kemaman")).to), /channel_error=TikTok/, "TikTok still needs the clinic's own app");
+  const tt = new URL((await c.start("tiktok", "?clinic=kemaman")).to); assert.equal(tt.origin, "https://connect.example"); assert.equal(JSON.parse(Buffer.from(tt.searchParams.get("ticket").split(".")[0], "base64url").toString()).p, "tiktok");
   await act.saveAppKeys("meta", META); assert.equal(new URL((await c.start("facebook")).to).hostname, "www.facebook.com");
 });
 await check("no settings, or another clinic's key: the service is not used at all", () => {
@@ -144,8 +144,7 @@ await check("only the service's own fresh signature opens the CRM's door", () =>
 });
 await check("shared: no app steps on screen or from the helper", async () => {
   const c = crm(SHARED), G = c.at("lib/social/connect-guide.ts");
-  for (const k of ["facebook", "instagram", "google"]) assert.equal(G.guideFor(k, "https://b", true).setup.length, 0, k);
-  assert(G.guideFor("tiktok", "https://b", false).setup.length > 0);
+  for (const k of G.CONNECT_KEYS) { const g = G.guideFor(k, "https://b", true); assert.equal(g.setup.length, 0, k); assert(!/developer|must approve|Approval|App ID/i.test(JSON.stringify([g.before, g.signIn, g.trouble])), k); assert(G.guideFor(k, "https://b", false).setup.length > 0); }
   await c.at("app/(app)/settings/connect-actions.ts").askConnectHelper("google", [{ from: "admin", text: "what do I do" }]);
   const sys = c.ai[0].system[0].text; assert(!/console\.cloud\.google|Client secret/i.test(sys)); assert(!sys.includes("k3y"));
 });

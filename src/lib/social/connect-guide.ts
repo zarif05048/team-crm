@@ -74,15 +74,16 @@ const META_TROUBLE = [
  *  (./service), so there is no app to make: only the sign-in is left. */
 export function guideFor(key: ConnectKey, base: string, shared = false): Guide {
   const g = ownAppGuide(key, base);
-  if (!shared || key === "tiktok") return g;
+  if (!shared) return g;
   return {
     ...g, setup: [],
-    before: key === "facebook" ? [g.before[0]] : key === "google" ? [g.before[0]] : g.before.map((b) => b.replace(", with the same app", "")),
+    before: key === "facebook" ? [g.before[0]] : key === "google" || key === "tiktok" ? [g.before[0]] : g.before.map((b) => b.replace(", with the same app", "")),
     signIn: key === "google" ? [g.signIn[0], "If Google says the app is not verified yet, choose Advanced and continue.", g.signIn[2]] : g.signIn,
     trouble: [
       ...(key === "google" ? ["That account manages no Business Profile: they signed in with another Google account.", "A branch is managed by another Google account: connect once with each account.", "Reviews from the last 25 days come in after connecting, then new ones within about 30 minutes."]
+        : key === "tiktok" ? g.trouble.slice(2)
         : [...(key === "instagram" ? g.trouble.slice(0, 2) : []), META_TROUBLE[0], "Connected, but no messages come: disconnect it here, then connect again and leave every permission on."]),
-      "\"Already connected to another clinic\": that page or profile must be disconnected in the other clinic's CRM first.",
+      "\"Already connected to another clinic\": that account must be disconnected in the other clinic's CRM first.",
       "\"Not open yet\", or an error about the app itself: it is not something the admin can fix. Ask whoever set up this CRM.",
     ],
   };

@@ -610,13 +610,14 @@ TikTok: run `2026-12-22_channel_apps.sql` once.
 ### Through the shared connection service (22 Dec 2026)
 
 A clinic with `CONNECT_URL` and `CONNECT_KEY` in its settings needs no app of
-its own for Facebook, Instagram and Google: the admin signs in and presses
+its own for Facebook, Instagram, Google and TikTok: the admin signs in and presses
 Allow. The service is a separate program with its own address and its own apps
 (not in this repository). `src/lib/social/service.ts` signs every request with
 the clinic's key and checks what comes back; `/api/webhooks/connect` takes
 messages and reviews (503 makes the service keep them and try again). Order of
-keys: the server's own, then the clinic's saved keys, then the service. TikTok
-is not in the service yet.
+keys: the server's own, then the clinic's saved keys, then the service.
+- **TikTok**: the sign-in stays sealed in this CRM; only its daily renewal goes
+  through the service, which holds the app's secret (`/api/tiktok/renew`).
 - **Google**: this CRM never holds the clinic's Google key. Its
   `channel_accounts` row holds `via-service`; the service reads and answers.
   The bot answers by itself only where the admin ticked the box

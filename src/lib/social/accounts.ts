@@ -142,7 +142,7 @@ async function renewGoogle(admin: Admin, row: Row): Promise<string | null> {
 async function renewTikTok(admin: Admin, row: Row): Promise<string | null> {
   if (!row.refresh_token) { await markProblem(admin, row.id, "reauth", "No renewal token — connect the account again."); return null; }
   try {
-    const t = await refreshTikTokToken(unseal(row.refresh_token));
+    const t = await refreshTikTokToken(unseal(row.refresh_token), row.external_id);
     const { data: saved } = await admin.from("channel_accounts").update({
       access_token: seal(t.accessToken), refresh_token: seal(t.refreshToken),
       expires_at: t.expiresAt, refresh_expires_at: t.refreshExpiresAt,

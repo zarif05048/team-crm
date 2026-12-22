@@ -3,7 +3,7 @@ import { adminId, backToSettings, callbackUrl, webhookUrl } from "@/lib/social/c
 import { saveAccount } from "@/lib/social/accounts";
 import { CLINICS, isSocialClinic } from "@/lib/social/lines";
 import { readState } from "@/lib/social/seal";
-import { setTikTokWebhook, tiktokAccountName, tiktokTokensFromCode } from "@/lib/social/tiktok";
+import { claimTikTok, setTikTokWebhook, tiktokAccountName, tiktokTokensFromCode } from "@/lib/social/tiktok";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -27,6 +27,7 @@ export async function GET(request: Request) {
   try {
     const t = await tiktokTokensFromCode(code, callbackUrl("tiktok"));
     const name = await tiktokAccountName(t.businessId, t.accessToken);
+    await claimTikTok(t.businessId, name, t.grant);
     await saveAccount(createAdminClient(), {
       provider: "tiktok", externalId: t.businessId, clinic: state.clinic, name,
       accessToken: t.accessToken, refreshToken: t.refreshToken, expiresAt: t.expiresAt, refreshExpiresAt: t.refreshExpiresAt,

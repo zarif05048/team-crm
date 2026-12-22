@@ -1,5 +1,5 @@
-// The shared connection service (22 Dec 2026): a clinic signs in at Facebook or
-// Google and presses Allow, with no app of its own to make. The service holds
+// The shared connection service (22 Dec 2026): a clinic signs in at
+// Facebook, Google or TikTok and presses Allow, with no app of its own to make. The service holds
 // the apps' secrets; this CRM holds two settings, CONNECT_URL and CONNECT_KEY
 // ("<this clinic's code>.<key>"), and every request either way is signed with
 // that key. Without them nothing here is used — Klinik Hijraa's own apps are
@@ -7,7 +7,7 @@
 import crypto from "node:crypto";
 import { BRAND } from "../brand";
 
-export type Company = "meta" | "google";
+export type Company = "meta" | "google" | "tiktok";
 
 /** The service, or null. A key made for another clinic is not used: its messages would come here. */
 export function service(): { url: string; key: string } | null {

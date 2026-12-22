@@ -2,6 +2,7 @@
 // webhook address, and sending a message into a conversation.
 // Reference: business-api.tiktok.com/portal/docs (Business Messaging).
 import { needKeys } from "./apps";
+import { askService, serviceSignIn } from "./service";
 
 const API = () => `https://business-api.tiktok.com/open_api/${process.env.TIKTOK_API_VERSION || "v1.3"}`;
 
@@ -29,8 +30,10 @@ const json = (body: unknown, headers: Record<string, string> = {}): RequestInit 
 });
 
 export async function tiktokAuthorizeUrl(redirectUri: string, state: string): Promise<string> {
+  const keys = await app(true);
+  if (keys.from === "service") return serviceSignIn("tiktok", state);
   const u = new URL("https://www.tiktok.com/v2/auth/authorize");
-  u.searchParams.set("client_key", (await app(true)).id);
+  u.searchParams.set("client_key", keys.id);
   u.searchParams.set("response_type", "code");
   u.searchParams.set("scope", TT_SCOPES.join(","));
   u.searchParams.set("redirect_uri", redirectUri);
@@ -46,9 +49,11 @@ const tokens = (d: TtTokenData): TtTokens => ({
   refreshExpiresAt: new Date(Date.now() + d.refresh_token_expires_in * 1000).toISOString(),
 });
 
-/** The sign-in code → the business account's id and its tokens. */
-export async function tiktokTokensFromCode(code: string, redirectUri: string): Promise<TtTokens & { businessId: string }> {
-  const { id, secret } = await app();
+/** The sign-in code → the business account's id and its tokens. `grant`: the
+ *  connection service's word that this clinic just signed in as that account. */
+export async function tiktokTokensFromCode(code: string, redirectUri: string): Promise<TtTokens & { businessId: string; grant?: string }> {
+  const { id, secret, from } = await app(true);
+  if (from === "service") return askService("/api/exchange", { company: "tiktok", code });
   const d = await call<TtTokenData>("tt_user/oauth2/token/", json({
     client_id: id, client_secret: secret, grant_type: "authorization_code", auth_code: code, redirect_uri: redirectUri,
   }));
@@ -56,8 +61,14 @@ export async function tiktokTokensFromCode(code: string, redirectUri: string): P
   return { ...tokens(d), businessId: d.open_id };
 }
 
-export async function refreshTikTokToken(refreshToken: string): Promise<TtTokens> {
-  const { id, secret } = await app();
+/** Connected through the service: have it hand this account's messages to this CRM. */
+export async function claimTikTok(businessId: string, name: string | null, grant?: string): Promise<void> {
+  if (grant) await askService("/api/link", { provider: "tiktok", id: businessId, name: name ?? "", grant });
+}
+
+export async function refreshTikTokToken(refreshToken: string, businessId: string): Promise<TtTokens> {
+  const { id, secret, from } = await app();
+  if (from === "service") return askService("/api/tiktok/renew", { id: businessId, refresh: refreshToken });
   return tokens(await call<TtTokenData>("tt_user/oauth2/refresh_token/", json({
     client_id: id, client_secret: secret, grant_type: "refresh_token", refresh_token: refreshToken,
   })));
@@ -76,7 +87,8 @@ export async function tiktokAccountName(businessId: string, accessToken: string)
 
 /** Tell TikTok where to send direct-message events for this app. */
 export async function setTikTokWebhook(callbackUrl: string): Promise<void> {
-  const { id, secret } = await app();
+  const { id, secret, from } = await app();
+  if (from === "service") return;   // the service has its own
   await call("business/webhook/update/", json({ app_id: id, secret, event_type: "DIRECT_MESSAGE", callback_url: callbackUrl }));
 }
 

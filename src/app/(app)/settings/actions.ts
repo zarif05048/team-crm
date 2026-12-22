@@ -157,7 +157,7 @@ export async function disconnectChannel(id: string): Promise<AdminState> {
   }
   // through the connection service: it stops handing this account's messages on
   const { askService, service } = await import("@/lib/social/service");
-  if (service() && acc.provider !== "tiktok") {
+  if (service()) {
     try { await askService("/api/unlink", { provider: acc.provider, id: acc.external_id }); }
     catch (e) { console.error("[settings] unlink:", (e as Error).message); return { ok: false, error: "The connection service did not answer, so nothing was disconnected. Please try again." }; }
   }

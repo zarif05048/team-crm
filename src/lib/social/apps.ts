@@ -4,8 +4,8 @@
 // Settings → Channels (table channel_apps, the secret sealed). A key never
 // goes to the browser.
 //
-// A clinic with no app of its own can connect Facebook, Instagram and Google
-// through the shared connection service (./service): "from" then says so, and
+// A clinic with no app of its own can connect all of them through the shared
+// connection service (./service): "from" then says so, and
 // there is no id or secret here.
 import { createAdminClient } from "@/lib/supabase/admin";
 import { BRAND } from "../brand";
@@ -48,7 +48,7 @@ const KEEP_MS = 60_000, KEEP_NONE_MS = 15_000;
 export async function appKeys(kind: AppKind, fresh = false): Promise<AppKeys | null> {
   const own = serverKeys(kind);
   if (own) return own;
-  const hit = cache.get(kind), shared: AppKeys | null = kind !== "tiktok" && service() ? { id: "", secret: "", configId: "", from: "service" } : null;
+  const hit = cache.get(kind), shared: AppKeys | null = service() ? { id: "", secret: "", configId: "", from: "service" } : null;
   if (!fresh && hit && Date.now() - hit.at < (hit.keys ? KEEP_MS : KEEP_NONE_MS)) return hit.keys;
   const { data, error } = await createAdminClient().from("channel_apps").select("provider, app_id, secret, config_id").eq("provider", kind).maybeSingle();
   if (error) { console.error("[social] channel_apps:", error.message); return hit?.keys ?? shared; }
