@@ -251,7 +251,7 @@ export function isEnquiryComment(text: string | null | undefined): boolean {
    the answer around it. */
 // a sentence ends at . ! ? a line break — or an emoji, which the bot often ends its introduction with
 const NAME = BRAND.bot.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, "") || "pembantu ai";
-const INTRO = new RegExp(String.raw`(^|[.!?\n]\s*)((hai|hi|helo|hello|salam|assalamualaikum)[^.!?\n\p{Extended_Pictographic}]{0,40}[,!.]?\s*)?(saya\s+(ialah\s+)?(${NAME}|pembantu\s+ai)|ini\s+${NAME}|${NAME}\s*,?\s*(pembantu|ai\b)|i\s*'?\s*a?m\s+${NAME})[^.!?\n\p{Extended_Pictographic}]*[.!?\p{Extended_Pictographic}️]*\s*`, "giu");
+const INTRO = new RegExp(String.raw`(^|[.!?\n]\s*)((hai|hi|helo|hello|salam|assalamualaikum)[^.!?\n\p{Extended_Pictographic}]{0,40}[,!.]?\s*)?(saya\s+(ialah\s+)?(${NAME}|pembantu\s+ai|[\p{L} ]{2,20},\s*pembantu\s+ai)|ini\s+${NAME}|${NAME}\s*,?\s*(pembantu|ai\b)|i\s*'?\s*a?m\s+${NAME})[^.!?\n\p{Extended_Pictographic}]*[.!?\p{Extended_Pictographic}️]*\s*`, "giu");
 export function stripIntro(text: string): string {
   const out = text.replace(INTRO, (_m, lead) => (lead && /[.!?]/.test(lead) ? lead.trimEnd() + " " : lead || "")).replace(/^\s+/, "").replace(/[ \t]+\n/g, "\n");
   return out.trim() ? out : text;   // never send nothing

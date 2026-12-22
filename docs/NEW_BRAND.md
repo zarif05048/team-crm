@@ -27,7 +27,10 @@ terms or take the paid plan before selling it.
 9. Open CRM from the brand's own CMS; try the bot at `/chat/<branch>`.
 
 What the bot knows: the branches in the settings, the brand's price list, rota
-and medicine list from its CMS, and the live rules in the `bot_rules` table.
+and medicine list from its CMS, and what its admins write on the CRM's **Bot** page
+(table `bot_rules`): the bot's name, addresses and hours, promotions, panels,
+policies, common questions, manners. The page has a test chat and a history.
+The medical safety rules cannot be changed there.
 Everything else goes to staff (`src/lib/ai/brand-prompt.ts`). Posters, the
 sunat form and the surgery list are Klinik Hijraa's only.
 

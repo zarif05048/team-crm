@@ -4,6 +4,7 @@ import { BrandLogo } from "@/components/brand-logo";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  Bot,
   Inbox,
   BarChart3,
   KanbanSquare,
@@ -20,6 +21,7 @@ const nav = [
   { href: "/analytics", label: "Analytics", icon: BarChart3, adminOnly: false },
   { href: "/pipeline", label: "Pipeline", icon: KanbanSquare, adminOnly: false },
   { href: "/contacts", label: "Contacts", icon: Users, adminOnly: false },
+  { href: "/bot", label: "Bot", icon: Bot, adminOnly: true },
   { href: "/settings", label: "Settings", icon: Settings, adminOnly: true },
 ];
 
@@ -39,7 +41,7 @@ export function Sidebar({ profile }: { profile: Profile }) {
       {/* Brand — the clinic's logo on a white chip (its art needs a light bg) */}
       <div className="mb-8 px-1">
         <div className="flex items-center justify-center rounded-xl bg-white p-1.5 shadow-lg shadow-brand-950/30 lg:p-2.5">
-          <BrandLogo className="h-8 w-auto max-w-full object-contain lg:h-12" />
+          <BrandLogo chip className="h-8 w-auto max-w-full object-contain lg:h-12" />
         </div>
         <p className="mt-2 hidden text-center text-[10px] font-semibold uppercase tracking-[0.2em] text-accent-400 lg:block">
           Marketing CRM

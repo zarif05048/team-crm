@@ -568,3 +568,15 @@ on the same stages, columns, follow-up dates and Not Respond rule
   WABA subscribe, env push, token exchange). They read secrets from `.env.local`.
 - Continuing from another Claude account (second subscription, new login,
   teammate): `docs/ACCOUNT_HANDOFF.md` has the click-by-click steps.
+
+## The Bot page (/bot, admins only, 22 Dec 2026)
+
+Clinics change their own bots: name, addresses and hours, promotions (with a
+last day), panels, policies, common questions, manners. No new table: each box
+is a `bot_rules` row, recognised by its title (`src/lib/bot-page.ts`); the
+owner's agent's rows show under Other rules. History and Put back come from
+`bot_rules_log`. `LOCKED_RULES` (last line of every bot, same words in the
+fleet's `bridge.js`) keeps the medical safety rules out of reach. The test chat
+is `testBotReply` in `ai/bot.ts`: real lookups, nothing sent, booked or saved.
+Saving broadcasts `rules` on the `bridge-outbox` channel, so the WhatsApp lines
+(fleet v160+) read again within seconds; otherwise every 30 minutes.

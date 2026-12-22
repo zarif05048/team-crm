@@ -27,7 +27,7 @@ import { botRulesSection, houseCallBlocked, HOUSE_CALL_REFUSAL } from "./bot-rul
 import { scopedRosterText, guardDutyReply } from "./roster";
 import { recordBookingStage } from "@/lib/pipeline-booking";
 import { createMessage, aiConfigured } from "./model";
-import { webChatNote, webClinicOf } from "@/lib/webchat";
+import { webChatNote, webClinicOf, WEB_CLINICS } from "@/lib/webchat";
 import { REVIEW_AUTO_REPLY_MIN_STARS, reviewStars, socialChatNote, socialLineOf, stripIntro, withWhatsappLink } from "@/lib/social/lines";
 import { buildConversationContext } from "./conversation-context";
 import { classifyMinorSurgery, MINOR_SURGERY_BY_KEY } from "@/lib/minor-surgery";
@@ -607,6 +607,7 @@ async function converse(
   messages: DatedMessage[],
   channelNote: string | null = null,
   runState?: { sideEffect: boolean },
+  test?: BotTest,
 ): Promise<string | null> {
   const context = buildConversationContext(messages, Date.now());
   messages = context.messages as Anthropic.MessageParam[];
@@ -619,7 +620,7 @@ async function converse(
     .filter((m) => m.role === "user" && typeof m.content === "string")
     .map((m) => m.content as string);
   // The owner's live rules from the CRM (bot-rules.ts), LAST so they win.
-  const rules = await botRulesSection(supabase, lineBranch(sendCtx.phoneNumberId));
+  const rules = test ? test.rules : await botRulesSection(supabase, lineBranch(sendCtx.phoneNumberId));
   const systemText = systemPromptFor() + (prices ? `
 
 ${prices}` : "") + (rules ? `
@@ -649,6 +650,7 @@ ${rules}` : "");
     });
 
     if (response.stop_reason === "refusal") {
+      if (test) { test.did.push("Would pass this chat to your staff (the AI declined to answer)"); return null; }
       console.warn("[bot] Claude refused; handing off to staff");
       await alertStaff(supabase, conversationId, {
         reason: "AI could not answer this conversation (safety refusal)",
@@ -678,7 +680,8 @@ ${rules}` : "");
       if (["book_appointment", "book_minor_surgery", "send_leaflet", "alert_staff"].includes(tool.name)) {
         if (runState) runState.sideEffect = true;
       }
-      const output = await executeTool(supabase, conversationId, sendCtx, tool, isPekaB40Enquiry(context.activeHistory as Anthropic.MessageParam[]), patientTexts);
+      const output = test ? await pretendTool(tool, test, patientTexts)
+        : await executeTool(supabase, conversationId, sendCtx, tool, isPekaB40Enquiry(context.activeHistory as Anthropic.MessageParam[]), patientTexts);
       results.push({
         type: "tool_result",
         tool_use_id: tool.id,
@@ -755,6 +758,57 @@ async function sunatFormLink(sendCtx: SendContext): Promise<string> {
     console.warn("[bot] sunat form link failed:", err);
     return asBefore("The sunat interest form cannot be reached right now.");
   }
+}
+
+/** The Bot page's test chat: the rules to try, and what the bot would have done. */
+export interface BotTest { rules: string; did: string[] }
+
+/** The website chat's bot answering an admin on the Bot page. The same
+ *  instructions, prices, rota and duty guard as a patient gets, but nothing is
+ *  saved, sent or booked and no staff are alerted (pretendTool). */
+export async function testBotReply(
+  clinic: string,
+  turns: { from: "patient" | "bot"; text: string }[],
+  rules: string,
+): Promise<{ reply: string | null; did: string[] }> {
+  const test: BotTest = { rules, did: [] };
+  const line = WEB_CLINICS[clinic].phoneNumberId;
+  const at = Date.now();
+  const messages = toClaudeMessages(turns.map((t, i) => ({
+    direction: t.from === "patient" ? "inbound" : "outbound", type: "text", body: t.text,
+    created_at: new Date(at - (turns.length - i) * 1000).toISOString(),
+  })));
+  if (!messages.length) return { reply: null, did: [] };
+  const patientTexts = turns.filter((t) => t.from === "patient").map((t) => t.text);
+  const text = await converse(createAdminClient(), "test", { waId: "test", phoneNumberId: line }, messages, webChatNote(line), undefined, test);
+  return { reply: text ? await guardDutyReply(patientTexts, text) : null, did: test.did };
+}
+
+/** A tool call in a test: lookups are real, everything that would reach a
+ *  patient, staff or a list only says what it would have done. */
+async function pretendTool(tool: Anthropic.ToolUseBlock, test: BotTest, patientTexts: string[]): Promise<string> {
+  const input = tool.input as Record<string, string | undefined>;
+  if (!botTools().some((t) => t.name === tool.name)) return `Unknown tool: ${tool.name}`;
+  if (tool.name === "check_doctor_roster") {
+    return (await scopedRosterText(patientTexts)) ?? "The doctor schedule could not be verified right now — ask staff to confirm with alert_staff. Do not guess a doctor.";
+  }
+  if (tool.name === "lookup_medication") return lookupMedication(input.query ?? "");
+  if (tool.name === "alert_staff") {
+    if (input.urgency !== "urgent" && houseCallBlocked(test.rules, input.reason)) return HOUSE_CALL_REFUSAL;
+    test.did.push(`Would alert your staff${input.urgency === "urgent" ? " as URGENT" : ""}: ${input.reason ?? ""}`);
+    return "Staff have been alerted and will take over this conversation. Send the patient one final message now.";
+  }
+  if (tool.name === "book_appointment" || tool.name === "book_minor_surgery") {
+    if (tool.name === "book_appointment" && houseCallBlocked(test.rules, input.service, input.extra_notes)) return HOUSE_CALL_REFUSAL;
+    test.did.push(`Would record a booking request: ${[input.patient_name, input.service ?? input.procedure, input.branch, input.preferred_date, input.preferred_time].filter(Boolean).join(", ")}`);
+    return "Booking recorded. Staff will confirm the slot with the patient soon.";
+  }
+  if (tool.name === "send_leaflet") {
+    test.did.push(`Would send the poster "${input.leaflet ?? ""}"`);
+    return "Leaflet image sent to the patient. Now send a short text follow-up.";
+  }
+  test.did.push(tool.name === "send_sunat_form" ? "Would give the sunat interest form link" : `Would use ${tool.name}`);
+  return "This is a test chat: no real link is made. Write the reply as usual and put [link] where the form's link goes.";
 }
 
 async function executeTool(
