@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { askConnectHelper, removeAppKeys, saveAppKeys } from "@/app/(app)/settings/connect-actions";
 import type { AppStatus } from "@/lib/social/apps";
 import type { HelperTurn } from "@/lib/social/connect-helper";
-import { guideFor, opening, type ConnectKey, type ConnectState, type Guide } from "@/lib/social/connect-guide";
+import { guideFor, opening, wasCancelled, type ConnectKey, type ConnectState, type Guide } from "@/lib/social/connect-guide";
 import { BRAND } from "@/lib/brand";
 import { cn } from "@/lib/utils";
 
@@ -63,7 +63,7 @@ function Helper({ platform, g, state }: { platform: ConnectKey; g: Guide; state:
   };
   // came back from a sign-in that failed: the helper explains it without being asked
   useEffect(() => {
-    if (!state.error || asked.current) return;
+    if (!state.error || wasCancelled(state.error) || asked.current) return;
     asked.current = true;
     const t = setTimeout(() => void ask(EXPLAIN), 0);
     return () => { clearTimeout(t); asked.current = false; };
@@ -75,7 +75,7 @@ function Helper({ platform, g, state }: { platform: ConnectKey; g: Guide; state:
     <section aria-label="Setup helper" className="flex flex-col border-b border-slate-200 lg:min-h-0 lg:border-b-0 lg:border-r">
       <div className="flex min-h-40 flex-1 flex-col gap-2 overflow-y-auto p-4 max-lg:max-h-[45dvh]" aria-live="polite">
         <p className={cn(bubble, "max-w-[92%] self-start bg-slate-100 text-slate-900")}>
-          {state.error ? `It did not connect: ${state.error}` : opening(g, state)}
+          {wasCancelled(state.error) ? state.error : state.error ? `It did not connect: ${state.error}` : opening(g, state)}
         </p>
         {turns.map((t, i) => (
           <p key={i} className={cn(bubble, "max-w-[92%]", t.from === "admin" ? "self-end bg-brand-600 text-white" : "self-start bg-slate-100 text-slate-900")}>{t.text}</p>

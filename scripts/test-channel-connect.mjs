@@ -152,4 +152,10 @@ await check("a Google profile through the service is thanked by itself only wher
   const c = crm(SHARED), S = c.at("lib/social/service.ts"); assert.equal(S.isViaService(S.VIA_SERVICE), true); assert.notEqual(S.VIA_SERVICE, S.VIA_SERVICE_THANKS);
   assert.equal(await crm(SIHAT).at("lib/social/accounts.ts").mayThankByItself("accounts/1/locations/1"), true, "a clinic's own app is unchanged");
 });
+await check("pressing Cancel at the company reads as a cancel, not a fault", () => {
+  const G = crm(SIHAT).at("lib/social/connect-guide.ts"), m = (q) => G.noCodeMessage(new URLSearchParams(q));
+  for (const q of ["error=access_denied&error_description=Permissions+error", "error=cancelled", ""]) { assert.match(m(q), /You cancelled.*nothing was shared/); assert.equal(G.wasCancelled(m(q)), true); }
+  assert.equal(m("error=server_error&error_description=Try+later"), "Try later"); assert.match(m("error=server_error"), /did not finish \(server_error\)/);
+  assert.equal(G.wasCancelled("Try later"), false); assert.equal(G.wasCancelled(undefined), false);
+});
 console.log(`All ${n} channel-connect checks passed.`);

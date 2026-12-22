@@ -2,6 +2,7 @@ import { branchesText } from "@/lib/brand";
 import { after } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { adminId, backToSettings, callbackUrl, chosenBranch } from "@/lib/social/connect";
+import { noCodeMessage } from "@/lib/social/connect-guide";
 import { googleProfilesFromService, googleTokensFromCode, listGoogleLocations } from "@/lib/social/google";
 import { VIA_SERVICE, VIA_SERVICE_THANKS, askService } from "@/lib/social/service";
 import { assignBranches } from "@/lib/social/connect-guide";
@@ -27,7 +28,7 @@ export async function GET(request: Request) {
     return backToSettings("error", "That Google sign-in was not started from here, or it took too long. Try Connect again.", back);
   }
   const code = url.searchParams.get("code");
-  if (!code) return backToSettings("error", url.searchParams.get("error") === "access_denied" ? "Google sign-in was cancelled." : url.searchParams.get("error_description") || "Google sign-in did not finish.", back);
+  if (!code) return backToSettings("error", noCodeMessage(url.searchParams), back);
 
   try {
     const shared = await googleProfilesFromService(code), thanks = state.thanks === "1";

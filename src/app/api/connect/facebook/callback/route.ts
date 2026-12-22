@@ -1,6 +1,7 @@
 import { branchesText } from "@/lib/brand";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { adminId, backToSettings, callbackUrl, chosenBranch, webhookUrl } from "@/lib/social/connect";
+import { noCodeMessage } from "@/lib/social/connect-guide";
 import { claimPage, ensureInstagramWebhook, ensurePageWebhook, facebookPagesFromCode, fetchLinkedInstagram, subscribePage } from "@/lib/social/facebook";
 import { assignBranches } from "@/lib/social/connect-guide";
 import { saveAccount } from "@/lib/social/accounts";
@@ -24,7 +25,7 @@ export async function GET(request: Request) {
   }
   const code = url.searchParams.get("code");
   if (!code) {
-    return backToSettings("error", url.searchParams.get("error_description") || "Facebook sign-in was cancelled.", back);
+    return backToSettings("error", noCodeMessage(url.searchParams), back);
   }
 
   try {

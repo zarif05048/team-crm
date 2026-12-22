@@ -219,3 +219,12 @@ export function assignBranches<T extends { name: string }>(items: T[], byName: (
   if (rest.length === 1) rest[0].clinic = fallback;
   return out;
 }
+
+const STOPPED = "You cancelled the sign-in, so nothing was shared.";
+/** A company sent the admin back without a code. Pressing Cancel is not a fault
+ *  (Facebook calls it "Permissions error"), so it is not told as one. */
+export function noCodeMessage(q: URLSearchParams): string {
+  const error = q.get("error");
+  return !error || error === "access_denied" || error === "cancelled" ? `${STOPPED} Press Continue when you are ready.` : q.get("error_description") || `The sign-in did not finish (${error.slice(0, 80)}).`;
+}
+export const wasCancelled = (message?: string | null) => !!message?.startsWith(STOPPED);
