@@ -2,12 +2,14 @@
 // the sign-in that lets the CRM read and answer the reviews of the clinics'
 // Google Business Profiles, and the Business Profile API calls themselves.
 //
-// The Google Cloud project is "Hijraa CRM Google Reviews" (northern-union-514511-t2,
+// Each clinic business has its own Google Cloud project (./apps). Klinik
+// Hijraa's is "Hijraa CRM Google Reviews" (northern-union-514511-t2,
 // under zarif05048@gmail.com), allowlisted for the Business Profile API on
 // 12 Nov 2026 (case 9-7826000041202). Its OAuth client id and secret are
 // GOOGLE_BP_CLIENT_ID / GOOGLE_BP_CLIENT_SECRET on the server — added by the
-// owner; without them the Connect button stays hidden.
+// owner.
 
+import { needKeys } from "./apps";
 import type { GoogleReview } from "./events";
 
 const AUTH = "https://accounts.google.com/o/oauth2/v2/auth";
@@ -18,12 +20,7 @@ const V4 = "https://mybusiness.googleapis.com/v4";
 /** Read the Business Profiles, and post replies to their reviews. */
 export const GOOGLE_SCOPE = "https://www.googleapis.com/auth/business.manage";
 
-export const googleConfigured = () => !!(process.env.GOOGLE_BP_CLIENT_ID && process.env.GOOGLE_BP_CLIENT_SECRET);
-function client(): { id: string; secret: string } {
-  const id = process.env.GOOGLE_BP_CLIENT_ID, secret = process.env.GOOGLE_BP_CLIENT_SECRET;
-  if (!id || !secret) throw new Error("Google sign-in is not set up yet (GOOGLE_BP_CLIENT_ID / GOOGLE_BP_CLIENT_SECRET on the server).");
-  return { id, secret };
-}
+const client = (fresh = false) => needKeys("google", fresh);
 
 /** A Google error, with whether the sign-in itself no longer works. */
 export class GoogleApiError extends Error {
@@ -47,9 +44,9 @@ async function call<T>(url: string, init: RequestInit & { token?: string } = {})
 
 /** Off to Google's own sign-in. `prompt=consent` so Google always hands back a
  *  renewal token — without one the CRM would lose access within the hour. */
-export function googleAuthorizeUrl(redirectUri: string, state: string): string {
+export async function googleAuthorizeUrl(redirectUri: string, state: string): Promise<string> {
   const u = new URL(AUTH);
-  u.searchParams.set("client_id", client().id);
+  u.searchParams.set("client_id", (await client(true)).id);
   u.searchParams.set("redirect_uri", redirectUri);
   u.searchParams.set("response_type", "code");
   u.searchParams.set("scope", GOOGLE_SCOPE);
@@ -66,7 +63,7 @@ interface TokenReply { access_token: string; refresh_token?: string; expires_in?
 const expiry = (t: TokenReply) => new Date(Date.now() + (t.expires_in ?? 3600) * 1000).toISOString();
 
 export async function googleTokensFromCode(code: string, redirectUri: string): Promise<GoogleTokens> {
-  const { id, secret } = client();
+  const { id, secret } = await client();
   const t = await call<TokenReply>(TOKEN, {
     method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ code, client_id: id, client_secret: secret, redirect_uri: redirectUri, grant_type: "authorization_code" }),
@@ -76,7 +73,7 @@ export async function googleTokensFromCode(code: string, redirectUri: string): P
 
 /** A fresh access token (an hour) from the renewal token, which does not change. */
 export async function refreshGoogleToken(refreshToken: string): Promise<{ accessToken: string; expiresAt: string }> {
-  const { id, secret } = client();
+  const { id, secret } = await client();
   const t = await call<TokenReply>(TOKEN, {
     method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ refresh_token: refreshToken, client_id: id, client_secret: secret, grant_type: "refresh_token" }),

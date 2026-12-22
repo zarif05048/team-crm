@@ -27,6 +27,11 @@ export function unseal(sealed: string): string {
   return Buffer.concat([decipher.update(Buffer.from(body, "base64url")), decipher.final()]).toString("utf8");
 }
 
+/** What Meta repeats back when it checks this CRM's webhook address: the
+ *  server's own setting, or one made from the key so a clinic has nothing to set. */
+export const verifyToken = (): string =>
+  process.env.WHATSAPP_VERIFY_TOKEN || crypto.createHmac("sha256", key()).update("webhook-verify").digest("base64url");
+
 /* The connect links carry a signed `state`: who started it, for which clinic,
    and until when — so a callback nobody here started is refused. */
 function mac(payload: string): string {

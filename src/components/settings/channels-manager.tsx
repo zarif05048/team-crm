@@ -1,14 +1,19 @@
 "use client";
 
-import { BRAND, branchesText, clinicOf } from "@/lib/brand";
-import { useTransition } from "react";
+import { BRAND, clinicOf } from "@/lib/brand";
+import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, CheckCircle2, MessagesSquare, Unplug } from "lucide-react";
 import { disconnectChannel } from "@/app/(app)/settings/actions";
+import { ConnectPanel } from "@/components/settings/connect-panel";
+import { Button } from "@/components/ui/button";
+import type { AppKind, AppStatus } from "@/lib/social/apps";
+import { CONNECT_KEYS, type ConnectKey } from "@/lib/social/connect-guide";
 
-/* Settings → Channels (owner, 12 Nov 2026): the Facebook pages and TikTok
-   accounts whose messages come into the inbox. Connecting is the provider's
-   own sign-in — nobody types or copies a token; the server keeps it sealed. */
+/* Settings → Channels (owner, 12 Nov 2026): the Facebook pages, Instagram and
+   TikTok accounts and Google reviews that come into the inbox. Each clinic
+   business connects its own, through its own app; Connect opens the setup
+   helper (connect-panel.tsx), and the sign-in is always the company's own. */
 
 export interface ChannelRow {
   id: string;
@@ -22,21 +27,32 @@ export interface ChannelRow {
 }
 
 const LABEL = { facebook: "Facebook", instagram: "Instagram", tiktok: "TikTok", google: "Google reviews" } as const;
-const linkBtn =
-  "inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-surface px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50";
+const APP: Record<ConnectKey, AppKind> = { facebook: "meta", instagram: "meta", google: "google", tiktok: "tiktok" };
+const BRINGS: Record<ConnectKey, string> = {
+  facebook: "Messenger messages and comments on the page's posts",
+  instagram: "Direct messages and comments on posts and reels",
+  google: "Google reviews, and your replies to them",
+  tiktok: "Direct messages",
+};
 
-export function ChannelsManager({ channels, tiktokReady, googleReady, notice }: {
+export function ChannelsManager({ channels, apps, base, notice }: {
   channels: ChannelRow[];
-  /** the TikTok app's key and secret are on the server */
-  tiktokReady: boolean;
-  /** the Google sign-in client's id and secret are on the server */
-  googleReady: boolean;
-  notice?: { kind: "ok" | "error"; text: string } | null;
+  /** whose app keys are ready, and where they are kept */
+  apps: Record<AppKind, AppStatus>;
+  /** this CRM's own address, for the steps */
+  base: string;
+  notice?: { kind: "ok" | "error"; text: string; from: ConnectKey | null } | null;
 }) {
+  // a sign-in that failed comes back to its own helper
+  const [open, setOpen] = useState<ConnectKey | null>(notice?.kind === "error" ? notice.from : null);
+  const [error, setError] = useState(notice?.kind === "error" ? notice.text : "");
+  // said once: not again after a reload
+  useEffect(() => { if (notice) window.history.replaceState(null, "", "/settings#channels"); }, [notice]);
   const router = useRouter();
   const [pending, start] = useTransition();
+  const branchOf = (c: ChannelRow) => clinicOf(c.clinic)?.branch ?? c.clinic;
   const disconnect = (c: ChannelRow) => {
-    if (!window.confirm(`Disconnect ${LABEL[c.provider]} ${c.name ?? ""} (${(clinicOf(c.clinic)?.branch ?? c.clinic)})? Its new messages will stop coming into the inbox. The chats already here stay.`)) return;
+    if (!window.confirm(`Disconnect ${LABEL[c.provider]} ${c.name ?? ""} (${branchOf(c)})? Its new messages will stop coming into the inbox. The chats already here stay.`)) return;
     start(async () => {
       const r = await disconnectChannel(c.id);
       if (!r.ok) window.alert(r.error);
@@ -61,56 +77,53 @@ export function ChannelsManager({ channels, tiktokReady, googleReady, notice }: 
       )}
 
       <ul className="divide-y divide-slate-100">
-        {channels.length === 0 && (
-          <li className="px-4 py-6 text-center text-sm text-slate-400">
-            Nothing connected yet. Messages to a connected page or account arrive in the inbox like a WhatsApp chat.
-          </li>
-        )}
-        {channels.map((c) => (
-          <li key={c.id} className="flex items-center gap-3 px-4 py-3">
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-medium text-slate-800">{LABEL[c.provider]} · {(clinicOf(c.clinic)?.branch ?? c.clinic)}</p>
-              <p className="truncate text-xs text-slate-400">{c.name ?? "—"}</p>
-              {c.last_error && <p className="mt-0.5 text-xs text-amber-700">{c.last_error}</p>}
-            </div>
-            <span className={c.status === "active"
-              ? "rounded-full bg-brand-100 px-2 py-0.5 text-xs font-medium text-primary"
-              : "rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800"}>
-              {c.status === "active" ? "Connected" : "Connect again"}
-            </span>
-            <button onClick={() => disconnect(c)} disabled={pending} title="Disconnect"
-              className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600" aria-label="Disconnect">
-              <Unplug className="h-4 w-4" />
-            </button>
-          </li>
-        ))}
+        {CONNECT_KEYS.map((key) => {
+          const mine = channels.filter((c) => c.provider === key);
+          return (
+            <li key={key} className="px-4 py-3">
+              <div className="flex items-center gap-3">
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-medium text-slate-800">{LABEL[key]}</p>
+                  <p className="text-xs text-slate-500">{BRINGS[key]}</p>
+                </div>
+                <Button type="button" variant="secondary" aria-label={`Connect ${LABEL[key]}`} onClick={() => setOpen(key)}>
+                  {mine.some((c) => c.status !== "active") ? "Connect again" : mine.length ? "Add or fix" : "Connect"}
+                </Button>
+              </div>
+              {mine.map((c) => (
+                <div key={c.id} className="mt-2 flex items-center gap-3 rounded-lg bg-slate-50 py-1 pl-3 pr-1">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm text-slate-800">{c.name ?? LABEL[key]} · {branchOf(c)}</p>
+                    {c.last_error && <p className="text-xs text-amber-700">{c.last_error}</p>}
+                  </div>
+                  <span className={c.status === "active"
+                    ? "shrink-0 rounded-full bg-brand-100 px-2 py-0.5 text-xs font-medium text-primary"
+                    : "shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800"}>
+                    {c.status === "active" ? "Connected" : "Stopped"}
+                  </span>
+                  <button type="button" onClick={() => disconnect(c)} disabled={pending} title="Disconnect"
+                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-slate-500 hover:bg-rose-50 hover:text-rose-600" aria-label={`Disconnect ${LABEL[key]} ${c.name ?? ""}`}>
+                    <Unplug className="h-4 w-4" />
+                  </button>
+                </div>
+              ))}
+            </li>
+          );
+        })}
       </ul>
-
-      <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 px-4 py-3">
-        {/* plain links: each goes off to the provider's own sign-in page */}
-        <a href="/api/connect/facebook/start" className={linkBtn}>Connect Facebook &amp; Instagram</a>
-        {googleReady
-          ? <a href="/api/connect/google/start" className={linkBtn}>Connect Google reviews</a>
-          : <span className="text-xs text-slate-400">Google reviews: waiting for the sign-in key (GOOGLE_BP_CLIENT_ID / GOOGLE_BP_CLIENT_SECRET on the server).</span>}
-        {tiktokReady ? (
-          <>
-            {BRAND.clinics.map((c) => (
-              <a key={c.key} href={`/api/connect/tiktok/start?clinic=${c.key}`} className={linkBtn}>Connect TikTok · {c.branch}</a>
-            ))}
-          </>
-        ) : (
-          <span className="text-xs text-slate-400">TikTok: waiting for the TikTok app&apos;s key (TIKTOK_APP_ID / TIKTOK_APP_SECRET on the server).</span>
-        )}
-      </div>
-      <p className="px-4 pb-3 text-[11px] leading-relaxed text-slate-400">
-        Facebook pages are matched to a clinic by their name ({branchesText("/")}); each brings its Messenger messages, its post comments (&quot;FB
-        Comments&quot;), and any linked Instagram Professional account&apos;s DMs and post/reel comments (&quot;IG Comments&quot;). Replies are possible
-        for 24 hours after a person&apos;s last message on Facebook/Instagram and 48 hours on TikTok; a comment gets one private message within
-        7 days, or a public reply any time. Connect again after the CRM adds a feature, so the page grants it. Google reviews: sign in with the
-        Google account that manages the clinic&apos;s Business Profile; new reviews arrive within about 10 minutes, and a reply is posted publicly
-        under the review (sending again replaces it). {BRAND.bot || "The bot"} thanks 4–5★ reviews and only drafts a reply for 1–3★ ones, as an internal
-        note for staff to check.
+      <p className="border-t border-slate-100 px-4 py-3 text-xs leading-relaxed text-slate-500">
+        You can answer for 24 hours after a person&apos;s last message on Facebook and Instagram, and 48 hours on TikTok. A comment gets one private
+        message within 7 days, or a public reply any time. New Google reviews arrive within about 10 minutes, and a reply is public.{" "}
+        {BRAND.bot || "The bot"} thanks 4 and 5 star reviews, and only drafts a reply for lower ones, as a note for staff to check.
       </p>
+      {open && (
+        <ConnectPanel key={open} platform={open} base={base} app={apps[APP[open]]} onClose={() => { setOpen(null); setError(""); }}
+          state={{
+            ready: apps[APP[open]].ready, error,
+            connected: channels.filter((c) => c.provider === open && c.status === "active").map((c) => `${c.name ?? LABEL[open]} (${branchOf(c)})`),
+            broken: channels.filter((c) => c.provider === open && c.status !== "active").map((c) => `${c.name ?? LABEL[open]} (${branchOf(c)})${c.last_error ? `, ${c.last_error}` : ""}`),
+          }} />
+      )}
     </section>
   );
 }

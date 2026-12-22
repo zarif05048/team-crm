@@ -592,3 +592,17 @@ the row has a flyer and calls `send_flyer` with the row's number, a tool that
 exists only while a live row has one. Never twice in a chat. The WhatsApp bots
 do the same in the fleet repo (`bridge.js`, `ai.js`, `index.js`), whose test
 compares the wording with `src/lib/ai/bot-rules.ts`.
+
+## Connecting channels (Settings → Channels, 22 Dec 2026)
+
+Each clinic business connects its own Facebook, Instagram, Google reviews and
+TikTok through its own app at each company. `src/lib/social/apps.ts` gives the
+app keys: the server's settings first (Klinik Hijraa's, so its database is not
+asked), otherwise table `channel_apps` (one row per company, secret sealed,
+service key only). `connect-guide.ts` holds the steps, used both by the screen
+(`connect-panel.tsx`) and by the setup helper (`connect-helper.ts`): no tools,
+admins only, keys pasted in the chat are taken out before the AI sees them. A
+sign-in that fails opens the helper with the reason. A page whose name does not
+say a branch goes to the branch chosen before Continue. A webhook is refused
+when no app secret proves it. Klinik Hijraa needs `channel_apps` only for
+TikTok: run `2026-12-22_channel_apps.sql` once.

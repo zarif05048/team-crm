@@ -8,11 +8,12 @@ import { NumbersList } from "@/components/settings/numbers-list";
 import { AppearanceSettings } from "@/components/theme-controls";
 import { ChannelsManager } from "@/components/settings/channels-manager";
 import { listAccounts } from "@/lib/social/accounts";
-import { googleConfigured } from "@/lib/social/google";
-import { tiktokConfigured } from "@/lib/social/tiktok";
+import { appStatuses } from "@/lib/social/apps";
+import { isConnectKey } from "@/lib/social/connect-guide";
+import { publicBase } from "@/lib/brand";
 
 export default async function SettingsPage({ searchParams }: {
-  searchParams: Promise<{ channel_ok?: string; channel_error?: string }>;
+  searchParams: Promise<{ channel_ok?: string; channel_error?: string; channel?: string }>;
 }) {
   const profile = await getCurrentProfile();
 
@@ -30,16 +31,18 @@ export default async function SettingsPage({ searchParams }: {
     );
   }
 
-  const [members, canned, numbers, channels, query] = await Promise.all([
+  const [members, canned, numbers, channels, apps, query] = await Promise.all([
     getTeamMembers(),
     getCannedReplies(),
     getWhatsappNumbers(),
     listAccounts(),
+    appStatuses(),
     searchParams,
   ]);
   // what the last Connect did, said once on the way back from the provider
-  const notice = query.channel_ok ? { kind: "ok" as const, text: query.channel_ok }
-    : query.channel_error ? { kind: "error" as const, text: query.channel_error } : null;
+  const from = isConnectKey(query.channel) ? query.channel : null;
+  const notice = query.channel_ok ? { kind: "ok" as const, text: query.channel_ok, from }
+    : query.channel_error ? { kind: "error" as const, text: query.channel_error, from } : null;
 
   return (
     <div className="flex h-full flex-col">
@@ -52,7 +55,7 @@ export default async function SettingsPage({ searchParams }: {
           <TeamManager members={members} currentUserId={profile.id} />
           <CannedManager replies={canned} />
           <NumbersList numbers={numbers} />
-          <ChannelsManager channels={channels} tiktokReady={tiktokConfigured()} googleReady={googleConfigured()} notice={notice} />
+          <ChannelsManager channels={channels} apps={apps} base={publicBase()} notice={notice} />
         </div>
       </div>
     </div>

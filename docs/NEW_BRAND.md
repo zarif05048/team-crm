@@ -49,6 +49,15 @@ a separate promotions number, `"marketing"`. In the bot program's folder:
 A clinic never receives Klinik Hijraa's `.env`: its database key could change
 Klinik Hijraa's own bots.
 
-Not covered yet: Facebook, TikTok and Google connections, which need that
-clinic's own apps with each company; and patients asking the bot for their own
-record, lab report or a new appointment date, which goes to staff.
+## Its Facebook, Instagram, Google reviews and TikTok
+
+The clinic's admin does this alone, in its CRM: **Settings → Channels → Connect**.
+A setup helper answers questions there, in Malay or English, beside the steps.
+The clinic makes its own free app at Meta, Google and TikTok, puts the keys in
+the boxes (checked with the company, stored sealed in `channel_apps`), and signs
+in. Nothing is set on Vercel. Start Google and TikTok early: both must approve
+the clinic first, which can take up to two weeks. Never give a clinic Klinik
+Hijraa's app keys: they could answer as Hijraa's pages.
+
+Not covered yet: patients asking the bot for their own record, lab report or a
+new appointment date, which goes to staff.

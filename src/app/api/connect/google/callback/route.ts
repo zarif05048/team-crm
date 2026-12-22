@@ -1,8 +1,9 @@
 import { branchesText } from "@/lib/brand";
 import { after } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { adminId, backToSettings, callbackUrl } from "@/lib/social/connect";
+import { adminId, backToSettings, callbackUrl, chosenBranch } from "@/lib/social/connect";
 import { googleTokensFromCode, listGoogleLocations } from "@/lib/social/google";
+import { assignBranches } from "@/lib/social/connect-guide";
 import { saveAccount } from "@/lib/social/accounts";
 import { CLINICS, clinicFromName } from "@/lib/social/lines";
 import { readState } from "@/lib/social/seal";
@@ -20,21 +21,21 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const uid = await adminId();
   const state = readState(url.searchParams.get("state"));
+  const back = "google";
   if (!uid || !state || state.p !== "google" || state.uid !== uid) {
-    return backToSettings("error", "That Google sign-in was not started from here, or it took too long. Try Connect again.");
+    return backToSettings("error", "That Google sign-in was not started from here, or it took too long. Try Connect again.", back);
   }
   const code = url.searchParams.get("code");
-  if (!code) return backToSettings("error", url.searchParams.get("error") === "access_denied" ? "Google sign-in was cancelled." : "Google sign-in did not finish.");
+  if (!code) return backToSettings("error", url.searchParams.get("error") === "access_denied" ? "Google sign-in was cancelled." : "Google sign-in did not finish.", back);
 
   try {
     const t = await googleTokensFromCode(code, callbackUrl("google"));
-    if (!t.refreshToken) return backToSettings("error", "Google gave no renewal token. Remove this CRM from the Google account's third-party access, then connect again.");
+    if (!t.refreshToken) return backToSettings("error", "Google gave no renewal token. Remove this CRM from the Google account's third-party access, then connect again.", back);
     const locations = await listGoogleLocations(t.accessToken);
-    if (!locations.length) return backToSettings("error", "That Google account manages no Business Profile. Sign in with the account that manages the clinic's profile.");
+    if (!locations.length) return backToSettings("error", "That Google account manages no Business Profile. Sign in with the account that manages the clinic's profile.", back);
     const admin = createAdminClient();
     const connected: string[] = [], skipped: string[] = [];
-    for (const loc of locations) {
-      const clinic = clinicFromName(loc.title);
+    for (const { item: loc, clinic } of assignBranches(locations.map((l) => ({ ...l, name: l.title })), clinicFromName, chosenBranch(state.clinic))) {
       if (!clinic) { skipped.push(loc.title); continue; }
       await saveAccount(admin, {
         provider: "google", externalId: loc.id, clinic, name: loc.title,
@@ -52,10 +53,10 @@ export async function GET(request: Request) {
     }
     const parts = [
       connected.length ? `Connected: ${connected.join(", ")}. Recent reviews are coming into the inbox.` : "",
-      skipped.length ? `Left alone (name does not say ${branchesText("or")}): ${skipped.join(", ")}.` : "",
+      skipped.length ? `Left alone, because the name does not say ${branchesText("or")} (choose the branch before you connect): ${skipped.join(", ")}.` : "",
     ].filter(Boolean).join(" ");
-    return backToSettings(connected.length ? "ok" : "error", parts || "No profile was connected.");
+    return backToSettings(connected.length ? "ok" : "error", parts || "No profile was connected.", back);
   } catch (e) {
-    return backToSettings("error", `Google: ${(e as Error).message}`);
+    return backToSettings("error", `Google: ${(e as Error).message}`, back);
   }
 }

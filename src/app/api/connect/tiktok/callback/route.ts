@@ -15,12 +15,13 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const uid = await adminId();
   const state = readState(url.searchParams.get("state"));
+  const back = "tiktok";
   if (!uid || !state || state.p !== "tiktok" || state.uid !== uid || !isSocialClinic(state.clinic)) {
-    return backToSettings("error", "That TikTok sign-in was not started from here, or it took too long. Try Connect again.");
+    return backToSettings("error", "That TikTok sign-in was not started from here, or it took too long. Try Connect again.", back);
   }
   const code = url.searchParams.get("code") || url.searchParams.get("auth_code");
   if (!code) {
-    return backToSettings("error", url.searchParams.get("error_description") || "TikTok sign-in was cancelled.");
+    return backToSettings("error", url.searchParams.get("error_description") || "TikTok sign-in was cancelled.", back);
   }
 
   try {
@@ -34,8 +35,8 @@ export async function GET(request: Request) {
     let note = "";
     try { await setTikTokWebhook(webhookUrl("tiktok")); }
     catch (e) { note = ` But TikTok did not accept the message address: ${(e as Error).message}`; }
-    return backToSettings(note ? "error" : "ok", `Connected TikTok ${name ?? "account"} (${CLINICS[state.clinic].branch}).${note}`);
+    return backToSettings(note ? "error" : "ok", `Connected TikTok ${name ?? "account"} (${CLINICS[state.clinic].branch}).${note}`, back);
   } catch (e) {
-    return backToSettings("error", `TikTok: ${(e as Error).message}`);
+    return backToSettings("error", `TikTok: ${(e as Error).message}`, back);
   }
 }

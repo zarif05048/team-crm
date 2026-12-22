@@ -1,7 +1,8 @@
 import { branchesText } from "@/lib/brand";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { adminId, backToSettings, callbackUrl, webhookUrl } from "@/lib/social/connect";
+import { adminId, backToSettings, callbackUrl, chosenBranch, webhookUrl } from "@/lib/social/connect";
 import { ensureInstagramWebhook, ensurePageWebhook, facebookPagesFromCode, fetchLinkedInstagram, subscribePage } from "@/lib/social/facebook";
+import { assignBranches } from "@/lib/social/connect-guide";
 import { saveAccount } from "@/lib/social/accounts";
 import { CLINICS, clinicFromName } from "@/lib/social/lines";
 import { readState } from "@/lib/social/seal";
@@ -17,23 +18,23 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const uid = await adminId();
   const state = readState(url.searchParams.get("state"));
+  const back = state?.via === "instagram" ? "instagram" : "facebook";
   if (!uid || !state || state.p !== "facebook" || state.uid !== uid) {
-    return backToSettings("error", "That Facebook sign-in was not started from here, or it took too long. Try Connect again.");
+    return backToSettings("error", "That Facebook sign-in was not started from here, or it took too long. Try Connect again.", back);
   }
   const code = url.searchParams.get("code");
   if (!code) {
-    return backToSettings("error", url.searchParams.get("error_description") || "Facebook sign-in was cancelled.");
+    return backToSettings("error", url.searchParams.get("error_description") || "Facebook sign-in was cancelled.", back);
   }
 
   try {
     const pages = await facebookPagesFromCode(code, callbackUrl("facebook"));
-    if (!pages.length) return backToSettings("error", "Facebook returned no pages — tick the clinic pages when it asks which ones to allow.");
+    if (!pages.length) return backToSettings("error", "Facebook returned no pages — tick the clinic pages when it asks which ones to allow.", back);
     await ensurePageWebhook(webhookUrl("facebook"));
     const admin = createAdminClient();
     const connected: string[] = [], skipped: string[] = [], failed: string[] = [];
     let igConnected = 0;
-    for (const page of pages) {
-      const clinic = clinicFromName(page.name);
+    for (const { item: page, clinic } of assignBranches(pages, clinicFromName, chosenBranch(state.clinic))) {
       if (!clinic) { skipped.push(page.name); continue; }
       try {
         await subscribePage(page.id, page.accessToken);
@@ -69,11 +70,11 @@ export async function GET(request: Request) {
     }
     const parts = [
       connected.length ? `Connected: ${connected.join(", ")}.` : "",
-      skipped.length ? `Left alone (name does not say ${branchesText("or")}): ${skipped.join(", ")}.` : "",
+      skipped.length ? `Left alone, because the name does not say ${branchesText("or")} (choose the branch before you connect): ${skipped.join(", ")}.` : "",
       failed.length ? `Failed — ${failed.join("; ")}.` : "",
     ].filter(Boolean).join(" ");
-    return backToSettings(connected.length ? "ok" : "error", parts || "No page was connected.");
+    return backToSettings(connected.length ? "ok" : "error", parts || "No page was connected.", back);
   } catch (e) {
-    return backToSettings("error", `Facebook: ${(e as Error).message}`);
+    return backToSettings("error", `Facebook: ${(e as Error).message}`, back);
   }
 }

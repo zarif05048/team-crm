@@ -3,6 +3,7 @@ import { after } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { runBotReply } from "@/lib/ai/bot";
 import { parseTikTokWebhook, verifyTikTokSignature, type TtWebhookBody } from "@/lib/social/events";
+import { appKeys } from "@/lib/social/apps";
 import { findAccount } from "@/lib/social/accounts";
 import { ingestSocialEvent } from "@/lib/social/ingest";
 
@@ -25,7 +26,7 @@ export async function POST(request: Request) {
   try { body = JSON.parse(raw); } catch { return new NextResponse("Bad request", { status: 400 }); }
   // not a message event (a check of the address): acknowledged, nothing read
   if (!body?.event) return new NextResponse("OK", { status: 200 });
-  if (!verifyTikTokSignature(raw, request.headers.get("tiktok-signature"), process.env.TIKTOK_APP_SECRET)) {
+  if (!verifyTikTokSignature(raw, request.headers.get("tiktok-signature"), (await appKeys("tiktok").catch(() => null))?.secret)) {
     console.warn("[tiktok] invalid webhook signature");
     return new NextResponse("Invalid signature", { status: 401 });
   }

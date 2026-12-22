@@ -1,14 +1,11 @@
 // TikTok Business Messaging API: the connect exchange, token renewal, the
 // webhook address, and sending a message into a conversation.
 // Reference: business-api.tiktok.com/portal/docs (Business Messaging).
+import { needKeys } from "./apps";
+
 const API = () => `https://business-api.tiktok.com/open_api/${process.env.TIKTOK_API_VERSION || "v1.3"}`;
 
-export const tiktokConfigured = () => !!process.env.TIKTOK_APP_ID && !!process.env.TIKTOK_APP_SECRET;
-function app() {
-  const id = process.env.TIKTOK_APP_ID, secret = process.env.TIKTOK_APP_SECRET;
-  if (!id || !secret) throw new Error("TIKTOK_APP_ID / TIKTOK_APP_SECRET are not set");
-  return { id, secret };
-}
+const app = (fresh = false) => needKeys("tiktok", fresh);
 
 /** Read the account's profile and its messages, and answer them. */
 export const TT_SCOPES = [
@@ -31,9 +28,9 @@ const json = (body: unknown, headers: Record<string, string> = {}): RequestInit 
   method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json", ...headers }, body: JSON.stringify(body),
 });
 
-export function tiktokAuthorizeUrl(redirectUri: string, state: string): string {
+export async function tiktokAuthorizeUrl(redirectUri: string, state: string): Promise<string> {
   const u = new URL("https://www.tiktok.com/v2/auth/authorize");
-  u.searchParams.set("client_key", app().id);
+  u.searchParams.set("client_key", (await app(true)).id);
   u.searchParams.set("response_type", "code");
   u.searchParams.set("scope", TT_SCOPES.join(","));
   u.searchParams.set("redirect_uri", redirectUri);
@@ -51,7 +48,7 @@ const tokens = (d: TtTokenData): TtTokens => ({
 
 /** The sign-in code → the business account's id and its tokens. */
 export async function tiktokTokensFromCode(code: string, redirectUri: string): Promise<TtTokens & { businessId: string }> {
-  const { id, secret } = app();
+  const { id, secret } = await app();
   const d = await call<TtTokenData>("tt_user/oauth2/token/", json({
     client_id: id, client_secret: secret, grant_type: "authorization_code", auth_code: code, redirect_uri: redirectUri,
   }));
@@ -60,7 +57,7 @@ export async function tiktokTokensFromCode(code: string, redirectUri: string): P
 }
 
 export async function refreshTikTokToken(refreshToken: string): Promise<TtTokens> {
-  const { id, secret } = app();
+  const { id, secret } = await app();
   return tokens(await call<TtTokenData>("tt_user/oauth2/refresh_token/", json({
     client_id: id, client_secret: secret, grant_type: "refresh_token", refresh_token: refreshToken,
   })));
@@ -79,7 +76,7 @@ export async function tiktokAccountName(businessId: string, accessToken: string)
 
 /** Tell TikTok where to send direct-message events for this app. */
 export async function setTikTokWebhook(callbackUrl: string): Promise<void> {
-  const { id, secret } = app();
+  const { id, secret } = await app();
   await call("business/webhook/update/", json({ app_id: id, secret, event_type: "DIRECT_MESSAGE", callback_url: callbackUrl }));
 }
 

@@ -3,7 +3,8 @@ import crypto from "node:crypto";
 /**
  * Verify the X-Hub-Signature-256 header Meta sends with each webhook POST.
  * Proves the request genuinely came from Meta (signed with your app secret).
- * Returns true if valid OR if no app secret is configured (dev convenience).
+ * Without an app secret nothing can be proved: accepted on a developer's PC,
+ * refused on a live site (a clinic with no WhatsApp Cloud line has none).
  */
 export function verifySignature(
   rawBody: string,
@@ -12,12 +13,9 @@ export function verifySignature(
   secret?: string,
 ): boolean {
   const appSecret = secret ?? process.env.META_APP_SECRET;
-  // In local dev without an app secret yet, don't block — but warn.
   if (!appSecret) {
-    console.warn(
-      "[whatsapp] META_APP_SECRET not set — skipping signature verification.",
-    );
-    return true;
+    console.warn("[whatsapp] META_APP_SECRET not set — signature not checked.");
+    return process.env.NODE_ENV !== "production";
   }
   if (!signatureHeader?.startsWith("sha256=")) return false;
 

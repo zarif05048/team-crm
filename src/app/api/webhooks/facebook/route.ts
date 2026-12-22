@@ -5,6 +5,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { runBotReply, type BotTrigger } from "@/lib/ai/bot";
 import { parseFacebookWebhook, parseInstagramWebhook, type FbWebhookBody, type IgWebhookBody } from "@/lib/social/events";
 import { accessTokenFor, findAccount, type ChannelAccount } from "@/lib/social/accounts";
+import { appKeys } from "@/lib/social/apps";
+import { verifyToken } from "@/lib/social/seal";
 import { ingestSocialEvent } from "@/lib/social/ingest";
 import { facebookUserName, instagramMediaPermalink, instagramUserName, ownAppIds } from "@/lib/social/facebook";
 
@@ -17,7 +19,7 @@ export const maxDuration = 60;
 /** Meta's verification handshake — the same verify token as the WhatsApp webhook. */
 export async function GET(request: Request) {
   const url = new URL(request.url);
-  if (url.searchParams.get("hub.mode") === "subscribe" && url.searchParams.get("hub.verify_token") === process.env.WHATSAPP_VERIFY_TOKEN) {
+  if (url.searchParams.get("hub.mode") === "subscribe" && url.searchParams.get("hub.verify_token") === verifyToken()) {
     return new NextResponse(url.searchParams.get("hub.challenge") ?? "", { status: 200 });
   }
   return new NextResponse("Forbidden", { status: 403 });
@@ -27,8 +29,8 @@ export async function POST(request: Request) {
   const raw = await request.text();
   // signed by the pages' own app, or — until the pages are moved — the WhatsApp app
   const sig = request.headers.get("x-hub-signature-256");
-  const pagesSecret = process.env.FB_APP_SECRET;
-  if (!(verifySignature(raw, sig) || (!!pagesSecret && verifySignature(raw, sig, pagesSecret)))) {
+  const secrets = [process.env.META_APP_SECRET, (await appKeys("meta").catch(() => null))?.secret].filter((s): s is string => !!s);
+  if (!secrets.some((s) => verifySignature(raw, sig, s))) {
     console.warn("[facebook] invalid webhook signature");
     return new NextResponse("Invalid signature", { status: 401 });
   }
@@ -39,7 +41,7 @@ export async function POST(request: Request) {
     const admin = createAdminClient();
     const accounts = new Map<string, ChannelAccount | null>();
     const triggers: BotTrigger[] = [];
-    const appIds = ownAppIds();
+    const appIds = await ownAppIds();
     const events = body.object === "instagram"
       ? parseInstagramWebhook(body, appIds)
       : parseFacebookWebhook(body, appIds);

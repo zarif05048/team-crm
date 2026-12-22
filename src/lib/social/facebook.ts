@@ -1,46 +1,24 @@
 // Facebook pages: Messenger send, the connect (Facebook Login) exchange, and
 // the webhook subscriptions. Graph API, the same Meta app as the WhatsApp line.
-import { BRAND } from "../brand";
+import { appKeys, needKeys, whatsappAppId } from "./apps";
+import { verifyToken } from "./seal";
 
 const GRAPH = "https://graph.facebook.com";
 const version = () => process.env.WHATSAPP_API_VERSION || "v21.0";
 
-/* Two Meta apps (owner, 12 Nov 2026): "Team CRM" carries the WhatsApp line,
-   and "Hijraa Pages Inbox" the Facebook pages — a separate app, so Meta's App
-   Review of the page permissions never touches the WhatsApp line. The pages
-   move to the new app once its secret, FB_APP_SECRET, is on the server (and
-   the pages are reconnected); until then the old app carries on as before.
-   App and configuration ids are identifiers, not secrets. */
-const WHATSAPP_APP_ID = () => process.env.META_APP_ID || (BRAND.home ? "1013631327812903" : "");
-const PAGES_APP = { id: "1495824135726475", loginConfig: "4841726776106155" };
-const pagesAppReady = () => !!process.env.FB_APP_SECRET;
-
-/** The Meta app the Facebook pages are connected through. */
-export const metaAppId = () => (pagesAppReady() ? process.env.FB_APP_ID || (BRAND.home ? PAGES_APP.id : "") : WHATSAPP_APP_ID());
-/** Both apps: an echo either of them sent is this CRM's own send. */
-export const ownAppIds = () => [...new Set([metaAppId(), WHATSAPP_APP_ID()])];
-function appSecret(): string {
-  const s = pagesAppReady() ? process.env.FB_APP_SECRET : process.env.META_APP_SECRET;
-  if (!s) throw new Error("META_APP_SECRET is not set");
-  return s;
-}
+/** The Meta app the pages are connected through (./apps), and its own token. */
+const meta = async (fresh = false) => { const k = await needKeys("meta", fresh); return { ...k, token: `${k.id}|${k.secret}` }; };
+/** The pages' app and the WhatsApp line's: an echo either of them sent is this CRM's own send. */
+export const ownAppIds = async () => [...new Set([(await appKeys("meta"))?.id, whatsappAppId()])].filter((id): id is string => !!id);
 
 /** What the pages are asked for: list them, read and answer their messages,
- *  and switch on the webhook for each. */
-export const FB_SCOPES = [
-  "pages_show_list", "pages_messaging", "pages_manage_metadata",
-  // the comments under the page's posts (owner, 12 Nov 2026): read them, answer under them
-  "pages_read_engagement", "pages_read_user_content", "pages_manage_engagement",
-  // linked Instagram Professional accounts (Dungun & Paka): read & answer comments and DMs
-  "instagram_basic", "instagram_manage_comments", "instagram_manage_messages",
-];
+ *  and switch on the webhook for each (META_PERMISSIONS, ./connect-guide). */
 /* The Meta app is a BUSINESS app, whose sign-in (Facebook Login for Business)
    ignores a scope list and asks for a saved configuration instead: "CRM
    Facebook pages inbox" in the app dashboard (Facebook Login for Business ->
-   Configurations), a user access token with exactly FB_SCOPES. An identifier,
-   not a secret. Without it Facebook asked only for a name and a picture. */
-export const fbLoginConfigId = () =>
-  pagesAppReady() ? process.env.FB_APP_LOGIN_CONFIG_ID || (BRAND.home ? PAGES_APP.loginConfig : "") : process.env.FB_LOGIN_CONFIG_ID || (BRAND.home ? "2210627403187183" : "");
+   Configurations), a user access token with exactly those permissions. An identifier,
+   not a secret (configId in ./apps). Without it Facebook asked only for a name
+   and a picture. */
 /** Messenger, and "feed" — which carries the comments under the page's posts. */
 const PAGE_FIELDS = "messages,messaging_postbacks,message_echoes,feed";
 /** Instagram webhooks: comments under posts/reels and Instagram DMs. */
@@ -58,13 +36,14 @@ async function graph<T>(path: string, init?: RequestInit & { query?: Record<stri
   return data as T;
 }
 
-export function facebookAuthorizeUrl(redirectUri: string, state: string): string {
+export async function facebookAuthorizeUrl(redirectUri: string, state: string): Promise<string> {
+  const app = await meta(true);
   const u = new URL(`https://www.facebook.com/${version()}/dialog/oauth`);
-  u.searchParams.set("client_id", metaAppId());
+  u.searchParams.set("client_id", app.id);
   u.searchParams.set("redirect_uri", redirectUri);
   u.searchParams.set("state", state);
   u.searchParams.set("response_type", "code");
-  u.searchParams.set("config_id", fbLoginConfigId());
+  u.searchParams.set("config_id", app.configId);
   u.searchParams.set("override_default_response_type", "true");
   return u.toString();
 }
@@ -75,11 +54,12 @@ export interface FbPage { id: string; name: string; accessToken: string }
  *  that does not expire (it comes off a long-lived user token). The user token
  *  itself is not kept. */
 export async function facebookPagesFromCode(code: string, redirectUri: string): Promise<FbPage[]> {
+  const app = await meta(true);
   const short = await graph<{ access_token: string }>("oauth/access_token", {
-    query: { client_id: metaAppId(), client_secret: appSecret(), redirect_uri: redirectUri, code },
+    query: { client_id: app.id, client_secret: app.secret, redirect_uri: redirectUri, code },
   });
   const long = await graph<{ access_token: string }>("oauth/access_token", {
-    query: { grant_type: "fb_exchange_token", client_id: metaAppId(), client_secret: appSecret(), fb_exchange_token: short.access_token },
+    query: { grant_type: "fb_exchange_token", client_id: app.id, client_secret: app.secret, fb_exchange_token: short.access_token },
   });
   const pages = await graph<{ data?: { id: string; name: string; access_token: string }[] }>("me/accounts", {
     query: { fields: "id,name,access_token", limit: "100", access_token: long.access_token },
@@ -91,7 +71,7 @@ export async function facebookPagesFromCode(code: string, redirectUri: string): 
      the page ids — and each page then gives its own token. */
   if (!list.length) {
     const dbg = await graph<{ data?: { granular_scopes?: { scope: string; target_ids?: string[] }[] } }>("debug_token", {
-      query: { input_token: long.access_token, access_token: `${metaAppId()}|${appSecret()}` },
+      query: { input_token: long.access_token, access_token: app.token },
     });
     const ids = [...new Set((dbg.data?.granular_scopes ?? []).filter((g) => g.scope.startsWith("pages_")).flatMap((g) => g.target_ids ?? []))];
     console.log(`[facebook] me/accounts empty; the token names ${ids.length} page(s)`);
@@ -114,26 +94,24 @@ export async function unsubscribePage(pageId: string, pageToken: string): Promis
 /** Point the app's Page webhook at this CRM (the app's switch; once is enough,
  *  repeating it is harmless). Meta calls the URL back with the verify token. */
 export async function ensurePageWebhook(callbackUrl: string): Promise<void> {
-  const verify = process.env.WHATSAPP_VERIFY_TOKEN;
-  if (!verify) throw new Error("WHATSAPP_VERIFY_TOKEN is not set");
-  await graph(`${metaAppId()}/subscriptions`, {
+  const app = await meta(), verify = verifyToken();
+  await graph(`${app.id}/subscriptions`, {
     method: "POST",
     query: {
       object: "page", callback_url: callbackUrl, fields: PAGE_FIELDS, verify_token: verify,
-      access_token: `${metaAppId()}|${appSecret()}`,
+      access_token: app.token,
     },
   });
 }
 
 /** Point the app's Instagram webhook at this CRM (comments + DMs). */
 export async function ensureInstagramWebhook(callbackUrl: string): Promise<void> {
-  const verify = process.env.WHATSAPP_VERIFY_TOKEN;
-  if (!verify) throw new Error("WHATSAPP_VERIFY_TOKEN is not set");
-  await graph(`${metaAppId()}/subscriptions`, {
+  const app = await meta(), verify = verifyToken();
+  await graph(`${app.id}/subscriptions`, {
     method: "POST",
     query: {
       object: "instagram", callback_url: callbackUrl, fields: IG_FIELDS, verify_token: verify,
-      access_token: `${metaAppId()}|${appSecret()}`,
+      access_token: app.token,
     },
   });
 }
