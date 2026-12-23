@@ -595,6 +595,21 @@ await check("Instagram comments & DMs ingest: post permalink, bot only for enqui
   assert.equal(dmConv.bot_enabled, false);
 });
 
+await check("the open chat: a message taken back loses its words at once, and an old copy never brings them back", () => {
+  const { mergeMessages } = load("live-messages");
+  const row = (id, body, extra = {}) => ({ id, type: "text", body, media_url: null, status: "received", created_at: `2026-12-23T04:45:0${id}Z`, ...extra });
+  const server = [row(1, "Klinik buka?"), row(2, "📷 Photo", { type: "image", media_url: "https://cdn.example/p.jpg" })];
+  const shown = mergeMessages(server, { 2: row(2, "🚫 Message unsent") });
+  eq(shown.map((m) => [m.type, m.body, m.media_url]), [["text", "Klinik buka?", null], ["text", "🚫 Message unsent", null]]);
+  // the page has been refreshed, and this device still holds the message as it first arrived
+  assert.equal(mergeMessages([row(1, "🚫 Message unsent")], { 1: row(1, "rahsia saya") })[0].body, "🚫 Message unsent");
+  // delivery ticks still only go up, and nothing new means the same list
+  const sent = [row(1, "Salam", { status: "delivered" })];
+  assert.equal(mergeMessages(sent, { 1: row(1, "Salam", { status: "read" }) })[0].status, "read");
+  assert.equal(mergeMessages(sent, { 1: row(1, "Salam", { status: "sent" }) }), sent);
+  eq(mergeMessages(sent, { 3: row(3, "Baru") }).map((m) => m.body), ["Salam", "Baru"]);
+});
+
 await check("a message unsent on Instagram, or a comment deleted on Facebook: its words and picture go, a note stays", async () => {
   const admin = fakeAdmin();
   const dm = (mid, extra) => ({ sender: { id: "IGU20" }, recipient: { id: "178414000001" }, timestamp: 1794400030000 + Number(mid.slice(3)) * 1000, message: { mid, ...extra } });

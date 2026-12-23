@@ -115,6 +115,9 @@ export const contactId = (provider: SocialChannel, userId: string) => `${SOCIAL[
 export const messageId = (provider: SocialChannel, id: string) => `${SOCIAL[provider].prefix}${id}`;
 /** The provider's own id back out of a contact / message id. */
 export const bareId = (id: string) => id.slice(id.indexOf(":") + 1);
+/** What stands in the chat for a message or comment its writer took back. */
+export const takenBackNote = (provider: SocialChannel) => (provider === "fbcomments" ? "🚫 Comment deleted" : "🚫 Message unsent");
+export const isTakenBackNote = (body: string | null | undefined) => body === takenBackNote("fbcomments") || body === takenBackNote("instagram");
 export const lineName = (provider: SocialChannel, clinic: SocialClinic) =>
   `${SOCIAL[provider].label} · ${CLINICS[clinic].branch}`;
 

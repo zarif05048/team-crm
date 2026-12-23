@@ -5,7 +5,7 @@ import type { createAdminClient } from "@/lib/supabase/admin";
 import type { BotTrigger } from "@/lib/ai/bot";
 import type { SocialEvent, TakenBack } from "./events";
 import { CACHE_TAGS, invalidateLookupCache } from "@/lib/data/cache";
-import { SOCIAL, contactId, isEnquiryComment, lineId, lineName, messageId, type SocialChannel, type SocialClinic, type SocialProvider } from "./lines";
+import { SOCIAL, contactId, isEnquiryComment, lineId, lineName, messageId, takenBackNote, type SocialChannel, type SocialClinic, type SocialProvider } from "./lines";
 
 type Admin = ReturnType<typeof createAdminClient>;
 
@@ -92,7 +92,7 @@ async function isOwnEcho(admin: Admin, conversation: string, ev: SocialEvent): P
  *  here too (Meta's rule, and theirs to decide). The thread keeps a short note
  *  in its place, so a reply beside it still makes sense. */
 export async function removeTakenBack(admin: Admin, t: TakenBack): Promise<void> {
-  const note = t.provider === "fbcomments" ? "🚫 Comment deleted" : "🚫 Message unsent";
+  const note = takenBackNote(t.provider);
   const { data: m, error } = await admin.from("messages")
     .update({ type: "text", body: note, media_url: null })
     .eq("wa_message_id", messageId(t.provider, t.messageId))
