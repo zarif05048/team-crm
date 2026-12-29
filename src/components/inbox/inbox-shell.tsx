@@ -12,6 +12,7 @@ import { lineLabel } from "@/components/ui/line-badge";
 import { ResizableSplit } from "@/components/resizable-split";
 import { TeamList, TeamNav, TeamProvider, viewLabel, type TeamView } from "@/components/inbox/team-inbox";
 import { INBOX_MIN, TEAM_MIN, THREAD_MIN, RESIZE_HANDLE_WIDTH } from "@/lib/panel-size";
+import { NotifyBar } from "@/components/notifications/notify-bar";
 import type { TeamPerson } from "@/lib/team";
 import { BRAND } from "@/lib/brand";
 import type { ConversationListRow } from "@/lib/data/conversations";
@@ -142,6 +143,7 @@ export function InboxShell({
             {filtered.length + olderResults.length}
           </span>}
         </header>
+        <NotifyBar />
         <TeamNav view={view} onView={setView} people={people} row />
 
         {view !== "all" ? (

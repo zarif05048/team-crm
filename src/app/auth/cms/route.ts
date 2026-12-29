@@ -6,7 +6,7 @@ import { CACHE_TAGS, invalidateLookupCache } from "@/lib/data/cache";
 import { teamsOfCmsRole } from "@/lib/team";
 import { syncCmsStaff } from "@/lib/cms-staff";
 import { cmsEmail, guestEmail } from "@/lib/cms-account";
-import { DAY_COOKIE, DAY_SECONDS, dayPass, readCmsPass } from "@/lib/cms-pass";
+import { chatPath, DAY_COOKIE, DAY_SECONDS, dayPass, NEXT_COOKIE, readCmsPass } from "@/lib/cms-pass";
 
 /**
  * GET /auth/cms?pass=… — "Open CRM" in the clinic CMS (lib/cms-pass.ts).
@@ -78,5 +78,7 @@ export async function GET(request: NextRequest) {
   });
   // the rest of the team, as the CMS has it today — once a sign-in, so no schedule is needed
   after(async () => { const r = await syncCmsStaff(); if (!r.ok) console.error("[cms staff]", r.error); });
-  return go("/inbox");
+  const res = go(chatPath(request.cookies.get(NEXT_COOKIE)?.value) ?? "/inbox");
+  res.cookies.delete(NEXT_COOKIE);
+  return res;
 }

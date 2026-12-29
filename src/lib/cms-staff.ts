@@ -36,6 +36,11 @@ export async function syncCmsStaff(): Promise<StaffSync> {
     }
     for (const c of change) await save(c.id, c.patch);
     for (const id of shut) await save(id, { approved: false });
+    // their phones stop too: a pop-up carries a patient's name
+    if (shut.length) {
+      const { error: e } = await admin.from("push_subscriptions").delete().in("profile_id", shut);
+      if (e) problems.push(e.message);
+    }
     const changed = make.length + change.length + shut.length;
     if (changed) invalidateLookupCache(CACHE_TAGS.team);
     return problems.length ? { ok: false, error: problems[0] } : { ok: true, changed, fixed };

@@ -23,6 +23,9 @@ export interface CmsPass {
 }
 
 export const DAY_COOKIE = "crm_cms_day";
+/** The chat a signed-out person was opening (a pop-up they tapped), for after they sign in. */
+export const NEXT_COOKIE = "crm_next";
+export const chatPath = (p: string | undefined) => (/^\/inbox\/[0-9a-f-]{36}$/.test(p ?? "") ? p! : null);
 export const DAY_SECONDS = 24 * 60 * 60;
 
 const hmac = (key: string, text: string) =>

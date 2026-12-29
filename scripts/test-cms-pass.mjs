@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 process.env.CMS_REMINDER_TOKEN = "brand.SIHAT.1.abc";
-const { readCmsPass, dayPass, dayPassOk } = await import("../src/lib/cms-pass.ts");
+const { chatPath, readCmsPass, dayPass, dayPassOk } = await import("../src/lib/cms-pass.ts");
 const { cmsEmail, guestEmail, isCmsAccount, isGuest } = await import("../src/lib/cms-account.ts");
 const h = (k, t) => crypto.createHmac("sha256", k).update(t).digest("hex");
 const now = Math.floor(Date.now() / 1000);
@@ -28,4 +28,6 @@ assert.equal(readCmsPass(write({}, "")), null, "no key set: nobody comes in this
 assert.equal(dayPassOk(dayPass("u"), "u"), false);
 assert.deepEqual([isCmsAccount(cmsEmail("34-7")), isCmsAccount("aina@clinic.com"), isCmsAccount(null)], [true, false, false]);
 assert.deepEqual([isGuest(guestEmail("1-1")), isCmsAccount(guestEmail("1-1")), isGuest(cmsEmail("1-1"))], [true, false, false], "a visitor is not staff");
+const chat = "/inbox/0a1b2c3d-0000-4000-8000-000000000001";
+assert.deepEqual([chat, "/inbox", "//evil.example", "/inbox/../settings", chat + "?x=1", undefined].map(chatPath), [chat, null, null, null, null, null], "only a chat is gone back to");
 console.log("cms-pass: all checks pass");

@@ -71,11 +71,6 @@ export function AttentionAlerts({ ids }: { ids: string[] }) {
     let channel: ReturnType<typeof supabase.channel> | null = null;
     let cancelled = false;
 
-    // Best effort — if the browser blocks the prompt, in-app toasts still work.
-    if (typeof Notification !== "undefined" && Notification.permission === "default") {
-      Notification.requestPermission().catch(() => {});
-    }
-
     const onNote = (payload: {
       new: { id: string; body: string; author_id: string | null; conversation_id: string; mentions?: string[] | null };
     }) => {

@@ -1,6 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
-import { DAY_COOKIE, dayPassOk } from "@/lib/cms-pass";
+import { chatPath, DAY_COOKIE, dayPassOk, NEXT_COOKIE } from "@/lib/cms-pass";
 
 /** Public routes that do NOT require a logged-in user. */
 const PUBLIC_PATHS = ["/login", "/auth"];
@@ -48,6 +48,13 @@ export async function updateSession(request: NextRequest) {
   const path = request.nextUrl.pathname;
   const isPublic = PUBLIC_PATHS.some((p) => path.startsWith(p));
 
+  // sent to sign in from a chat (a tapped pop-up): /auth/cms goes back to it
+  const comeBack = (res: NextResponse) => {
+    const next = chatPath(path);
+    if (next) res.cookies.set(NEXT_COOKIE, next, { httpOnly: true, sameSite: "lax", secure: request.nextUrl.protocol === "https:", path: "/", maxAge: 900 });
+    return res;
+  };
+
   // Signed in from the clinic CMS: good for one day (lib/cms-pass.ts), then the
   // session is dropped here and they come back through the CMS.
   const dayOver =
@@ -61,14 +68,14 @@ export async function updateSession(request: NextRequest) {
     for (const { name } of request.cookies.getAll()) {
       if (name.startsWith("sb-") || name === DAY_COOKIE) res.cookies.delete(name);
     }
-    return res;
+    return comeBack(res);
   }
   const user = dayOver ? null : claims;
 
   if (!user && !isPublic) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
-    return NextResponse.redirect(url);
+    return comeBack(NextResponse.redirect(url));
   }
 
   // Logged-in users hitting /login go to the inbox.
