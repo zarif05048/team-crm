@@ -1,14 +1,18 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertCircle, Check, CheckCheck, Forward, Lock, Paperclip, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { AlertCircle, Check, CheckCheck, Forward, Lock, Paperclip, Pencil, X } from "lucide-react";
 import { cn, formatFullTime, formatTime } from "@/lib/utils";
+import { editNote } from "@/app/(app)/inbox/[id]/actions";
 import { ForwardDialog } from "@/components/inbox/forward-dialog";
+import { useTeam } from "@/components/inbox/team-inbox";
+import { notifyInboxChange } from "@/components/inbox/realtime-refresh";
 import { useThreadSearch } from "@/components/inbox/thread-search";
 import { useThreadRealtime } from "@/components/inbox/use-thread-realtime";
 import { Button } from "@/components/ui/button";
 import { Highlight } from "@/components/ui/highlight";
 import { forwardContent, isFileNote, isWhatsappFile, MAX_FORWARD_MESSAGES } from "@/lib/forward";
+import { canEditNote } from "@/lib/team";
 import type { Message } from "@/lib/types";
 import type { NoteWithAuthor } from "@/lib/data/notes";
 
@@ -341,10 +345,29 @@ function NoteCard({
   query: string;
   active: boolean;
 }) {
+  const team = useTeam();
+  const [draft, setDraft] = useState<string | null>(null); // being edited
+  const [said, setSaid] = useState<string | null>(null); // why it was not saved, or whom a new tag reached
+  const [pending, start] = useTransition();
+  const save = () => {
+    const body = draft?.trim();
+    if (!body || pending) return;
+    if (body === note.body) { setDraft(null); return; }
+    setSaid(null);
+    start(async () => {
+      const res = await editNote(note.id, body).catch(() => null);
+      if (!res?.ok) { setSaid(res?.error ?? "Not saved. Check the internet and try again."); return; }
+      setDraft(null);
+      setSaid(res.told ?? null);
+      team?.reload();
+      notifyInboxChange();
+    });
+  };
   return (
     <div className="flex justify-center">
       <div
         className={cn(
+          draft !== null && "w-full sm:w-[28rem]",
           "max-w-[85%] rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900 shadow-sm",
           active && "ring-2 ring-amber-400 ring-offset-2 ring-offset-slate-50",
         )}
@@ -357,10 +380,36 @@ function NoteCard({
           {note.author?.full_name ??
             (note.author_id ? memberNames[note.author_id] : null) ??
             "Someone"}
+          {draft === null && canEditNote(note, team?.me.id) && (
+            <button type="button" onClick={() => { setDraft(note.body); setSaid(null); }} aria-label="Edit this note" title="Edit"
+              className="-my-2 -mr-2 ml-auto flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-amber-600 hover:bg-amber-100">
+              <Pencil className="h-3.5 w-3.5" />
+            </button>
+          )}
         </div>
-        <p className="whitespace-pre-wrap break-words">
-          <Highlight text={note.body} query={query} active={active} />
-        </p>
+        {draft !== null ? (
+          <div>
+            <textarea value={draft} autoFocus rows={Math.min(10, Math.max(2, draft.split("\n").length + Math.floor(draft.length / 45)))} aria-label="Edit note"
+              onChange={(e) => setDraft(e.target.value)}
+              onFocus={(e) => e.target.setSelectionRange(draft.length, draft.length)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); save(); }
+                else if (e.key === "Escape") setDraft(null);
+              }}
+              className="w-full resize-none rounded-lg border border-amber-300 bg-surface px-2.5 py-2 text-base text-slate-900 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/30 sm:text-sm" />
+            <div className="mt-1 flex justify-end gap-1.5">
+              <button type="button" onClick={() => setDraft(null)} className="h-9 rounded-lg px-3 text-xs font-medium text-amber-800 hover:bg-amber-100">Cancel</button>
+              <button type="button" onClick={save} disabled={pending || !draft.trim()} className="h-9 rounded-lg border border-amber-400 bg-amber-100 px-3 text-xs font-semibold text-amber-900 hover:bg-amber-200 disabled:opacity-60">
+                {pending ? "Saving…" : "Save"}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <p className="whitespace-pre-wrap break-words">
+            <Highlight text={note.body} query={query} active={active} />
+          </p>
+        )}
+        {said && <p role="status" className="mt-1 text-[11px] font-medium text-amber-800">{said}</p>}
         {note.mentions.length > 0 && (
           <p className="mt-1 text-[11px] text-amber-600">
             Notifying:{" "}
@@ -371,10 +420,10 @@ function NoteCard({
         )}
         <p
           className="mt-1 text-right text-[10px] text-amber-500"
-          title={formatFullTime(note.created_at)}
+          title={formatFullTime(note.created_at) + (note.edited_at ? `, edited ${formatFullTime(note.edited_at)}` : "")}
           suppressHydrationWarning
         >
-          {formatTime(note.created_at)}
+          {note.edited_at ? "edited · " : ""}{formatTime(note.created_at)}
         </p>
       </div>
     </div>

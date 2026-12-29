@@ -3,7 +3,7 @@ import { getTeamPeople } from "@/lib/data/team";
 import { sendPushToAll } from "@/lib/push/send";
 import { contactName } from "@/lib/contact-phone";
 import { usesCms } from "@/lib/cms-staff";
-import { idsFor, roomIds, roomOf, taggables, tagRoutes, tagsIn } from "@/lib/team";
+import { canEditNote, idsFor, roomIds, roomOf, taggables, tagRoutes, tagsIn, type TeamPerson } from "@/lib/team";
 
 /**
  * Save an internal note and put the chat in the inbox of everyone it tags, with
@@ -16,7 +16,7 @@ export async function noteAndTag(
   supabase: SupabaseClient, userId: string, conversationId: string, text: string, picked: string[],
 ): Promise<{ error?: string; told?: string }> {
   const people = await getTeamPeople();
-  const me = people.find((p) => p.id === userId) ?? { id: userId, name: "A teammate", teams: [] };
+  const me: TeamPerson = people.find((p) => p.id === userId) ?? { id: userId, name: "A teammate", teams: [] };
   const to = tagsIn(text, taggables(people), picked);
 
   const { data, error } = await supabase.rpc("add_team_note", {
@@ -31,7 +31,30 @@ export async function noteAndTag(
     reached = to;
   }
 
-  const routes = tagRoutes(reached, people, userId);
+  return tellTagged(supabase, conversationId, me, people, reached, text);
+}
+
+/** Change the words of one's own note. Whoever the new words tag as well is
+ *  told; a tag taken out leaves that inbox. SERVER ONLY. */
+export async function changeNote(
+  supabase: SupabaseClient, userId: string, noteId: string, text: string,
+): Promise<{ error?: string; told?: string }> {
+  const [people, { data: note }] = await Promise.all([getTeamPeople(), supabase.from("notes").select("*").eq("id", noteId).maybeSingle()]);
+  if (!note || !canEditNote(note, userId)) return { error: "This note cannot be changed." };
+  const all = taggables(people), was = tagsIn(note.body, all, note.mentions), now = tagsIn(text, all, note.mentions);
+  const { data, error } = await supabase.rpc("change_note", {
+    p_id: noteId, p_body: text, p_add: now.filter((id) => !was.includes(id)), p_drop: was.filter((id) => !now.includes(id)),
+  });
+  if (error) return { error: error.message };
+  const me = people.find((p) => p.id === userId) ?? { id: userId, name: "A teammate", teams: [] };
+  return tellTagged(supabase, note.conversation_id, me, people, Array.isArray(data) ? data : [], text);
+}
+
+/** A pop-up for whoever a note reached. The note is already saved. */
+async function tellTagged(
+  supabase: SupabaseClient, conversationId: string, me: TeamPerson, people: TeamPerson[], reached: string[], text: string,
+): Promise<{ told?: string }> {
+  const routes = tagRoutes(reached, people, me.id);
   if (!routes.clinics.length && !routes.sids.length && !routes.without.length) return {};
   try {
     const { data: conv } = await supabase.from("conversations")

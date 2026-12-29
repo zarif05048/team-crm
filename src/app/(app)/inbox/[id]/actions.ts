@@ -14,7 +14,7 @@ import {
   minorSurgeryCategoryFromLabel,
   type MinorSurgeryCategory,
 } from "@/lib/minor-surgery";
-import { noteAndTag } from "@/lib/tag-people";
+import { changeNote, noteAndTag } from "@/lib/tag-people";
 import { recordBookingStage } from "@/lib/pipeline-booking";
 import { isWeb } from "@/lib/webchat";
 import { SOCIAL, socialLineOf, socialWindowOpen, windowClosedNote } from "@/lib/social/lines";
@@ -481,6 +481,17 @@ export async function addNote(
   if (!userId) return { ok: false, error: "Not signed in." };
 
   const { error, told } = await noteAndTag(supabase, userId, conversationId, text, mentions);
+  return error ? { ok: false, error } : { ok: true, told };
+}
+
+/** Change the words of one's own note (2026-12-29_team_notes.sql). */
+export async function editNote(noteId: string, body: string): Promise<ActionState> {
+  const text = body.trim();
+  if (!text) return { ok: false, error: "Note is empty." };
+  const supabase = await createClient();
+  const userId = await getSignedInUserId(supabase);
+  if (!userId) return { ok: false, error: "Not signed in." };
+  const { error, told } = await changeNote(supabase, userId, noteId, text);
   return error ? { ok: false, error } : { ok: true, told };
 }
 

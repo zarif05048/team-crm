@@ -11,7 +11,7 @@ export async function getNotes(conversationId: string): Promise<NoteWithAuthor[]
   const { data, error } = await supabase
     .from("notes")
     .select(
-      `id, conversation_id, author_id, body, mentions, created_at,
+      `*,
        author:profiles!notes_author_id_fkey(id, full_name)`,
     )
     .eq("conversation_id", conversationId)

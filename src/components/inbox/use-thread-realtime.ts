@@ -134,15 +134,16 @@ export function useThreadRealtime(
   return { messages, notes };
 }
 
-/** Server notes, plus any live note the server hasn't returned yet. */
+/** Server notes, plus any live note the server hasn't returned yet, each as last edited. */
 function mergeNotes(
   server: NoteWithAuthor[],
   live: Record<string, NoteWithAuthor>,
 ): NoteWithAuthor[] {
   const known = new Set(server.map((r) => r.id));
   const extra = Object.values(live).filter((r) => !known.has(r.id));
-  if (extra.length === 0) return server;
-  return [...server, ...extra].sort((a, b) =>
+  const now = server.map((r) => (live[r.id]?.edited_at ?? "") > (r.edited_at ?? "") ? { ...r, ...live[r.id] } : r);
+  if (extra.length === 0) return now;
+  return [...now, ...extra].sort((a, b) =>
     a.created_at.localeCompare(b.created_at),
   );
 }

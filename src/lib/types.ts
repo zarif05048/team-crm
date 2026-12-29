@@ -90,6 +90,8 @@ export interface Note {
   body: string;
   mentions: string[];
   created_at: string;
+  /** missing until 2026-12-29_team_notes.sql has been run */
+  edited_at?: string | null;
 }
 
 export interface Tag {

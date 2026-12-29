@@ -137,6 +137,11 @@ export function tagsIn(text: string, all: readonly Taggable[], picked: readonly 
   return [...out];
 }
 
+/** A person's own note, written by hand: a procedure booking's note is also a row
+ *  on the booking sheet, which changing the words here would not change. */
+export const canEditNote = (n: { author_id: string | null; body: string; edited_at?: string | null }, me?: string) =>
+  !!me && n.author_id === me && n.edited_at !== undefined && !n.body.startsWith("🔪");
+
 /** One tag on one chat: what stands in a department's or a person's inbox. */
 export interface TeamItem {
   conversation_id: string;

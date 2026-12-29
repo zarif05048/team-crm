@@ -196,5 +196,43 @@ await check("a message shows as it was last changed, whichever copy came first",
   const edited = m({ body: "baru", edited_at: "2026-12-29T01:05:00" });
   eq([T.joinMessages([edited], [m()])[0].body, T.joinMessages([m()], [edited])[0].body, T.joinMessages([m()], [m({ id: "0", created_at: "2026-12-29T00:00:00" })]).map((x) => x.id)], ["baru", "baru", ["0", "1"]]);
 });
+// 2026-12-29_team_notes.sql
+const notesSql = file("supabase/migrations/2026-12-29_team_notes.sql");
+await pg.exec(notesSql); await pg.exec(notesSql);
+const all = T.taggables(people), notesOf = async () => (await pg.query("select * from public.notes order by created_at desc, id")).rows;
+const editNote = async (who, id, text) => {
+  const old = (await notesOf()).find((x) => x.id === id), was = T.tagsIn(old.body, all, old.mentions), now = T.tagsIn(text, all, old.mentions);
+  return as(who, "select public.change_note($1, $2, $3, $4) as r", [id, text, now.filter((x) => !was.includes(x)), was.filter((x) => !now.includes(x))]);
+};
+const open = async (id) => (await items()).filter((i) => i.to_id === id && !i.done_at).map((i) => i.body);
+await check("one's own note is edited, and its tags follow the words", async () => {
+  await pg.exec("delete from public.team_items");
+  await note(aina, "@Finance resit belum masuk");
+  const { id } = (await notesOf()).find((x) => x.body === "@Finance resit belum masuk");
+  eq((await editNote(aina, id, "@Finance resit belum masuk, RM50"))[0].r, [], "nobody new is told");
+  eq(await open(team("finance")), ["@Finance resit belum masuk, RM50"]);
+  eq((await editNote(aina, id, "@HR resit belum masuk"))[0].r, [team("hr")]);
+  eq([await open(team("finance")), await open(team("hr"))], [[], ["@HR resit belum masuk"]]);
+  const m = (await notesOf()).find((x) => x.id === id);
+  eq([m.mentions, !!m.edited_at, m.author_id], [[team("hr")], true, aina]);
+  // a later note of the same tag is not taken away by editing the earlier one
+  await note(aina, "@HR kedua"); await editNote(aina, id, "tanpa tag");
+  eq(await open(team("hr")), ["@HR kedua"]);
+});
+await check("nobody else's note is changed, by any road; adding and reading go on", async () => {
+  const { id } = (await notesOf()).find((x) => x.body === "tanpa tag");
+  for (const who of [farid, siti, stranger]) assert.ok((await editNote(who, id, "x")).error);
+  assert.ok((await editNote(aina, id, "  ")).error);
+  for (const who of [siti, aina]) { await as(who, "update public.notes set body = 'x'"); await as(who, "delete from public.notes"); }
+  eq((await notesOf()).find((x) => x.id === id).body, "tanpa tag");
+  const bot = (await pg.query("insert into public.notes (conversation_id, body) values ($1, 'bot') returning id", [chat])).rows[0].id;
+  assert.ok((await editNote(aina, bot, "x")).error, "a bot's note is nobody's to change");
+  eq([(await as(farid, "select 1 from public.notes")).length > 2, (await as(stranger, "select 1 from public.notes")).length], [true, 0]);
+  await note(farid, "nota baru"); assert.ok((await notesOf()).some((x) => x.body === "nota baru"));
+});
+await check("the pencil: own hand-written notes, once the database can", () => {
+  const c = (more, me = "a") => T.canEditNote({ author_id: "a", body: "x", edited_at: null, ...more }, me);
+  eq([c({}), c({}, "b"), c({ author_id: null }), c({}, null), c({ edited_at: undefined }), c({ body: "🔪 Minor surgery / procedure booked" })], [true, false, false, false, false, false]);
+});
 console.log(`${n} checks passed.`);
 await pg.close();
