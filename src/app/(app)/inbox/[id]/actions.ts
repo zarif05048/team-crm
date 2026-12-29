@@ -14,6 +14,7 @@ import {
   minorSurgeryCategoryFromLabel,
   type MinorSurgeryCategory,
 } from "@/lib/minor-surgery";
+import { noteAndTag } from "@/lib/tag-people";
 import { recordBookingStage } from "@/lib/pipeline-booking";
 import { isWeb } from "@/lib/webchat";
 import { SOCIAL, socialLineOf, socialWindowOpen, windowClosedNote } from "@/lib/social/lines";
@@ -465,7 +466,8 @@ export async function setConversationStatus(
   return { ok: true };
 }
 
-/** Add an internal note (never sent to the customer). `mentions` = profile ids. */
+/** Add an internal note (never sent to the customer). Who it tags is read from
+ *  its words (lib/team.ts); `mentions` = ids picked from the "@" list. */
 export async function addNote(
   conversationId: string,
   body: string,
@@ -478,14 +480,8 @@ export async function addNote(
   const userId = await getSignedInUserId(supabase);
   if (!userId) return { ok: false, error: "Not signed in." };
 
-  const { error } = await supabase.from("notes").insert({
-    conversation_id: conversationId,
-    author_id: userId,
-    body: text,
-    mentions,
-  });
-  if (error) return { ok: false, error: error.message };
-  return { ok: true };
+  const error = await noteAndTag(supabase, userId, conversationId, text, mentions);
+  return error ? { ok: false, error } : { ok: true };
 }
 
 /** Move a conversation to a lead-pipeline stage. */

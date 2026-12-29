@@ -33,14 +33,15 @@ export interface PushPayload {
 }
 
 /**
- * Send to all stored subscriptions. Dead subscriptions (the browser was
+ * Send to all stored subscriptions, or only those of `profileIds`. Dead subscriptions (the browser was
  * uninstalled, permission revoked, or the endpoint expired → 404/410) are
  * pruned so the table never grows stale.
  */
-export async function sendPushToAll(payload: PushPayload): Promise<{ sent: number; pruned: number }> {
+export async function sendPushToAll(payload: PushPayload, profileIds?: string[]): Promise<{ sent: number; pruned: number }> {
   if (!ensureConfigured()) return { sent: 0, pruned: 0 };
   const sb = createAdminClient();
-  const { data: subs } = await sb.from("push_subscriptions").select("endpoint, p256dh, auth");
+  const query = sb.from("push_subscriptions").select("endpoint, p256dh, auth");
+  const { data: subs } = await (profileIds ? query.in("profile_id", profileIds) : query);
   if (!subs || subs.length === 0) return { sent: 0, pruned: 0 };
 
   const body = JSON.stringify(payload);

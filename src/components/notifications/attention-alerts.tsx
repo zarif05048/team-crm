@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, Bot, CalendarClock, X } from "lucide-react";
+import { AlertTriangle, AtSign, Bot, CalendarClock, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
 
@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
  * Clicking a toast jumps straight to the conversation.
  */
 
-type AlertKind = "urgent" | "staff" | "booking";
+type AlertKind = "urgent" | "staff" | "booking" | "tag";
 
 interface AttentionAlert {
   id: string;
@@ -42,6 +42,11 @@ const KIND_META: Record<
     card: "border-sky-300 bg-sky-50 text-sky-900",
     icon: <CalendarClock className="h-4 w-4 shrink-0 text-sky-600" />,
   },
+  tag: {
+    title: "A colleague tagged you",
+    card: "border-amber-300 bg-amber-50 text-amber-900",
+    icon: <AtSign className="h-4 w-4 shrink-0 text-amber-600" />,
+  },
 };
 
 function classify(body: string): AlertKind | null {
@@ -51,9 +56,11 @@ function classify(body: string): AlertKind | null {
   return null;
 }
 
-export function AttentionAlerts() {
+/** `ids`: whose tags reach the person looking (lib/team.ts idsFor), their own first. */
+export function AttentionAlerts({ ids }: { ids: string[] }) {
   const router = useRouter();
   const [alerts, setAlerts] = useState<AttentionAlert[]>([]);
+  const mine = ids.join(); // the list is new on every render, its words are not
 
   const dismiss = useCallback((id: string) => {
     setAlerts((prev) => prev.filter((a) => a.id !== id));
@@ -70,11 +77,13 @@ export function AttentionAlerts() {
     }
 
     const onNote = (payload: {
-      new: { id: string; body: string; author_id: string | null; conversation_id: string };
+      new: { id: string; body: string; author_id: string | null; conversation_id: string; mentions?: string[] | null };
     }) => {
       const note = payload.new;
-      if (note.author_id !== null) return; // human notes don't need alerts
-      const kind = classify(note.body ?? "");
+      // a colleague's note alerts only whoever it tags; the bot's, everyone
+      const [me, ...rest] = mine.split(",");
+      const kind = note.author_id === null ? classify(note.body ?? "")
+        : note.author_id !== me && note.mentions?.some((id) => id === me || rest.includes(id)) ? "tag" : null;
       if (!kind) return;
 
       const alert: AttentionAlert = {
@@ -91,6 +100,7 @@ export function AttentionAlerts() {
       // dismisses them — nothing fades away on its own, so nothing gets missed.
 
       if (
+        kind !== "tag" && // the server pushes a tag to its people's devices itself
         typeof Notification !== "undefined" &&
         Notification.permission === "granted" &&
         document.visibilityState === "hidden"
@@ -127,7 +137,7 @@ export function AttentionAlerts() {
       cancelled = true;
       if (channel) supabase.removeChannel(channel);
     };
-  }, [router, dismiss]);
+  }, [router, dismiss, mine]);
 
   if (alerts.length === 0) return null;
 

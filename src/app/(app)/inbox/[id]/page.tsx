@@ -21,6 +21,8 @@ import {
 } from "@/lib/data/conversations";
 import { getNotes } from "@/lib/data/notes";
 import { getTeamMembers } from "@/lib/data/team";
+import { TEAMS } from "@/lib/team";
+import { TeamBar } from "@/components/inbox/team-inbox";
 import { getCannedReplies } from "@/lib/data/canned";
 import { getWhatsappNumbers } from "@/lib/data/numbers";
 import { isWindowOpen } from "@/lib/types";
@@ -79,9 +81,10 @@ export default async function ThreadPage({
     ? socialWindowOpen(social.provider, conversation.last_inbound_at)
     : isWindowOpen(conversation.last_inbound_at));
   const windowHours = social ? SOCIAL[social.provider].windowHours : 24;
-  const memberNames = Object.fromEntries(
-    members.map((m) => [m.id, m.full_name ?? m.email ?? "Unknown"]),
-  );
+  const memberNames = Object.fromEntries([
+    ...TEAMS.map((t) => [t.id, t.label]),
+    ...members.map((m) => [m.id, m.full_name ?? m.email ?? "Unknown"]),
+  ]);
 
   return (
     <ThreadSearchProvider key={conversation.id} initialQuery={searchQuery}>
@@ -161,6 +164,8 @@ export default async function ThreadPage({
           lineId={conversation.whatsapp_number.id}
           botLine={conversation.whatsapp_number.phone_number_id?.startsWith("unofficial:") ?? false}
         />
+
+        <TeamBar conversationId={conversation.id} />
 
         <Composer
           conversationId={conversation.id}

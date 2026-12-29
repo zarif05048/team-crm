@@ -12,7 +12,8 @@ const write = (over = {}, key = process.env.CMS_REMINDER_TOKEN) => {
   const body = Buffer.from(JSON.stringify({ brand: "SIHAT", sid: "34-7", name: "AINA", role: "admin", exp: now + 60, ...over })).toString("base64url");
   return `${body}.${h(h(key, "crm-pass-v1"), body)}`;
 };
-assert.deepEqual(readCmsPass(write()), { brand: "SIHAT", sid: "34-7", name: "AINA", role: "admin" });
+assert.deepEqual(readCmsPass(write({ dept: "FINANCE" })), { brand: "SIHAT", sid: "34-7", name: "AINA", role: "admin", dept: "FINANCE" });
+assert.equal(readCmsPass(write()).dept, "", "a pass from an older CMS still opens the door");
 assert.equal(readCmsPass(write({ role: "owner" })).role, "agent", "any other role is an agent");
 for (const bad of [write({ exp: now - 1 }), write({}, "brand.WARIS.1.abc"), write({ sid: "x" }), write() + ".x", write().replace(/.$/, (c) => (c === "0" ? "1" : "0")), "", null, "a.b"]) {
   assert.equal(readCmsPass(bad), null, `refused: ${bad}`);

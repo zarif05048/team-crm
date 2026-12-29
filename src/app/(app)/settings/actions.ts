@@ -3,6 +3,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { CACHE_TAGS, invalidateLookupCache } from "@/lib/data/cache";
+import { cleanTeams, type TeamKey } from "@/lib/team";
 import type { Role } from "@/lib/types";
 
 export type AdminState = { ok: boolean; error?: string };
@@ -72,6 +73,16 @@ export async function updateMemberRole(
     .update({ role })
     .eq("id", userId);
   if (error) return { ok: false, error: error.message };
+  invalidateLookupCache(CACHE_TAGS.team);
+  return { ok: true };
+}
+
+/** The departments someone works in: tags for those reach them too (lib/team.ts). */
+export async function setMemberTeams(userId: string, teams: TeamKey[]): Promise<AdminState> {
+  const auth = await requireAdmin();
+  if ("error" in auth) return { ok: false, error: auth.error };
+  const { error } = await createAdminClient().from("profiles").update({ teams: cleanTeams(teams) }).eq("id", userId);
+  if (error) return { ok: false, error: error.code === "PGRST204" ? "Run 2026-12-29_team_inbox.sql once in Supabase → SQL Editor first." : error.message };
   invalidateLookupCache(CACHE_TAGS.team);
   return { ok: true };
 }

@@ -2,13 +2,14 @@
 
 import { BrandLogo } from "@/components/brand-logo";
 import { useActionState } from "react";
+import { LogIn } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { signIn, type AuthState } from "./actions";
 
 /** Sign in only: accounts are made by an admin (Settings → Team) or by the
  *  clinic CMS (app/auth/cms). */
-export function LoginForm({ notice }: { notice: string | null }) {
+export function LoginForm({ notice, cmsUrl }: { notice: string | null; cmsUrl: string }) {
   const [state, formAction, pending] = useActionState<AuthState, FormData>(
     signIn,
     null,
@@ -31,12 +32,22 @@ export function LoginForm({ notice }: { notice: string | null }) {
           </p>
         </div>
 
+        {notice && (
+          <p className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
+            {notice}
+          </p>
+        )}
+        {cmsUrl && (
+          <a href={cmsUrl} className="flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-brand-600 px-4 text-sm font-semibold text-white hover:bg-brand-700">
+            <LogIn className="h-4 w-4" /> Sign in with your clinic CMS login
+          </a>
+        )}
+
+        <details open={!cmsUrl || !!state?.error} className="group mt-4">
+        <summary className={cmsUrl ? "cursor-pointer list-none text-center text-xs text-slate-500 underline group-open:mb-3" : "hidden"}>
+          Use a CRM email and password instead
+        </summary>
         <form action={formAction} className="space-y-3">
-          {notice && (
-            <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
-              {notice}
-            </p>
-          )}
           <Input
             name="email"
             type="email"
@@ -62,9 +73,10 @@ export function LoginForm({ notice }: { notice: string | null }) {
             {pending ? "Please wait…" : "Sign in"}
           </Button>
         </form>
+        </details>
 
         <p className="mt-4 text-center text-xs text-slate-500">
-          New here? Ask an admin to add you, or open the CRM from the clinic CMS.
+          {cmsUrl ? "The same name and password as the clinic CMS." : "New here? Ask an admin to add you."}
         </p>
       </div>
     </div>

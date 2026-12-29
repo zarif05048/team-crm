@@ -17,6 +17,7 @@ export interface CmsPass {
   sid: string; // "<clinic business>-<staff id>"
   name: string;
   role: "admin" | "agent";
+  dept: string; // their role in the CMS, which names their team (lib/team.ts); "" from an older CMS
 }
 
 export const DAY_COOKIE = "crm_cms_day";
@@ -45,6 +46,7 @@ export function readCmsPass(pass: string | null | undefined): CmsPass | null {
       sid: String(p.sid),
       name: String(p.name ?? "").trim().slice(0, 80) || "Clinic staff",
       role: p.role === "admin" ? "admin" : "agent",
+      dept: String(p.dept ?? "").slice(0, 40),
     };
   } catch {
     return null;

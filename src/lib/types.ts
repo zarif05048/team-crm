@@ -1,4 +1,5 @@
 // Domain types mirroring supabase/schema.sql.
+import type { TeamKey } from "@/lib/team";
 
 export type Role = "admin" | "agent";
 export type ConversationStatus = "open" | "closed";
@@ -24,6 +25,8 @@ export interface Profile {
   email: string | null;
   full_name: string | null;
   role: Role;
+  /** the departments they work in (lib/team.ts) */
+  teams?: TeamKey[];
   created_at: string;
 }
 

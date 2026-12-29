@@ -1,5 +1,6 @@
 import { revalidateTag, unstable_cache } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { cleanTeams } from "@/lib/team";
 import type { CannedReply, Profile, Tag, WhatsappNumber } from "@/lib/types";
 
 /**
@@ -63,9 +64,9 @@ export const getCachedProfiles = unstable_cache(
     // `approved`: a column newer databases have; ignored where it is missing
     return ((data as (Profile & { approved?: boolean })[]) ?? [])
       .filter((p) => p.approved !== false)
-      .map(({ id, email, full_name, role, created_at }) => ({ id, email, full_name, role, created_at }));
+      .map(({ id, email, full_name, role, teams, created_at }) => ({ id, email, full_name, role, teams: cleanTeams(teams), created_at }));
   },
-  ["crm-lookup-profiles-v2"],
+  ["crm-lookup-profiles-v3"],
   { revalidate: LOOKUP_TTL_SECONDS, tags: [CACHE_TAGS.team] },
 );
 

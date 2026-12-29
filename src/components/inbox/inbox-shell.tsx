@@ -9,6 +9,10 @@ import { MessageResults } from "@/components/inbox/message-results";
 import { InboxChatsProvider } from "@/components/inbox/inbox-chats";
 import { useInboxSearch } from "@/components/inbox/use-inbox-search";
 import { lineLabel } from "@/components/ui/line-badge";
+import { ResizableSplit } from "@/components/resizable-split";
+import { TeamList, TeamNav, TeamProvider, viewLabel, type TeamView } from "@/components/inbox/team-inbox";
+import { INBOX_MIN, TEAM_MIN, THREAD_MIN, RESIZE_HANDLE_WIDTH } from "@/lib/panel-size";
+import type { TeamPerson } from "@/lib/team";
 import { BRAND } from "@/lib/brand";
 import type { ConversationListRow } from "@/lib/data/conversations";
 
@@ -24,7 +28,6 @@ const GROUPS = [
   key: `${g.key}-${c.key}`, label: `${g.label} ${c.branch}`, match: (l: string) => g.lines.some((n) => l === `${n} · ${c.branch}`),
 })));
 const groupOf = (label: string) => GROUPS.find((g) => g.match(label))?.key ?? null;
-import { ResizableSplit } from "@/components/resizable-split";
 
 /**
  * Responsive master/detail shell.
@@ -42,13 +45,20 @@ import { ResizableSplit } from "@/components/resizable-split";
  */
 export function InboxShell({
   conversations,
+  me,
+  people,
   children,
 }: {
   conversations: ConversationListRow[];
+  me: TeamPerson;
+  people: TeamPerson[];
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
   const threadOpen = pathname !== "/inbox" && pathname.startsWith("/inbox/");
+
+  // the ordinary inbox, or whose tagged chats the list shows (team-inbox.tsx)
+  const [view, setView] = useState<TeamView>("all");
 
   // "all", one of the six choices ("g:wa-dungun"…), or another line's whatsapp_number.id.
   const [line, setLine] = useState<string>("all");
@@ -109,18 +119,36 @@ export function InboxShell({
     !searching;
 
   return (
+    <TeamProvider me={me} people={people}>
+    <ResizableSplit id="team" label="Resize team and inbox" defaultWidth={184}
+      minWidth={TEAM_MIN} maxWidth={280} minRemaining={INBOX_MIN + RESIZE_HANDLE_WIDTH + THREAD_MIN}
+      className="w-full"
+      leftClassName="hidden flex-col border-r border-slate-200 bg-surface lg:flex"
+      left={<>
+        <header className="flex h-14 shrink-0 items-center border-b border-slate-200 px-4">
+          <h2 className="text-base font-semibold text-slate-900">Team</h2>
+        </header>
+        <TeamNav view={view} onView={setView} people={people} />
+      </>}>
     <ResizableSplit id="inbox" label="Resize inbox and conversation" defaultWidth={384}
-      minWidth={280} maxWidth={720} minRemaining={360}
+      minWidth={INBOX_MIN} maxWidth={720} minRemaining={THREAD_MIN}
+      className="w-full"
       leftClassName={cn("w-full flex-col border-r border-slate-200 bg-surface", threadOpen ? "hidden lg:flex" : "flex")}
       rightClassName={threadOpen ? "flex" : "hidden lg:flex"}
       left={<>
         <header className="flex h-14 items-center justify-between border-b border-slate-200 px-4">
-          <h1 className="text-base font-semibold text-slate-900">Inbox</h1>
-          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-500">
+          <h1 className="text-base font-semibold text-slate-900">{viewLabel(view)}</h1>
+          {view === "all" && <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-500">
             {filtered.length + olderResults.length}
-          </span>
+          </span>}
         </header>
+        <TeamNav view={view} onView={setView} people={people} row />
 
+        {view !== "all" ? (
+          <div className="flex-1 overflow-y-auto pb-[env(safe-area-inset-bottom)]">
+            <TeamList view={view} people={people} />
+          </div>
+        ) : <>
         <div className="border-b border-slate-200 px-3 py-2">
           <div className="relative">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -219,8 +247,11 @@ export function InboxShell({
             </div>
           )}
         </div>
+        </>}
       </>}>
       <InboxChatsProvider value={conversations}>{children}</InboxChatsProvider>
     </ResizableSplit>
+    </ResizableSplit>
+    </TeamProvider>
   );
 }

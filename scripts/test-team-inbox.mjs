@@ -1,0 +1,99 @@
+// The Team column and tagging (owner, 29 Dec 2026), offline: src/lib/team.ts,
+// and 2026-12-29_team_inbox.sql on a throwaway database — nothing is sent.
+// Run: node scripts/test-team-inbox.mjs
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import vm from "node:vm";
+import ts from "typescript";
+import { PGlite } from "@electric-sql/pglite";
+
+const file = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
+const mod = { exports: {} };
+vm.runInNewContext(ts.transpileModule(file("src/lib/team.ts"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, { module: mod, exports: mod.exports, Set });
+const T = mod.exports;
+let n = 0;
+const check = async (label, fn) => { await fn(); n++; console.log("PASS  " + label); };
+const eq = (a, b, m) => assert.deepEqual(JSON.parse(JSON.stringify(a)), b, m);
+const team = (k) => T.TEAMS.find((t) => t.key === k).id;
+
+const pg = new PGlite();
+await pg.exec(`
+  create role anon; create role authenticated; create role service_role bypassrls;
+  create schema auth;
+  create table auth.users (id uuid primary key default gen_random_uuid(), email text, raw_user_meta_data jsonb not null default '{}');
+  create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('test.uid', true), '')::uuid $$;
+  grant usage on schema auth to authenticated, service_role; grant execute on function auth.uid() to authenticated, service_role;
+  alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
+  grant usage on schema public to anon, authenticated, service_role;`);
+await pg.exec(file("supabase/schema.sql").split("--  cron_runs :")[0].replace(/create extension[^;]*;/g, ""));
+await pg.exec("create table public.bridge_outbox (id uuid primary key default gen_random_uuid(), body text); alter table public.bridge_outbox enable row level security;");
+const signUp = async (email) => (await pg.query("insert into auth.users (email) values ($1) returning id", [email])).rows[0].id;
+const aina = await signUp("aina@x"), farid = await signUp("farid@x"), siti = await signUp("siti@x");
+await pg.exec(file("supabase/migrations/2026-12-22_members_only.sql"));
+const sql = file("supabase/migrations/2026-12-29_team_inbox.sql");
+await pg.exec(sql); await pg.exec(sql); // safe to run twice
+const stranger = await signUp("stranger@x");
+await pg.exec(`insert into public.whatsapp_numbers (phone_number_id, display_name) values ('n1', 'Line');
+  insert into public.contacts (wa_id, name) values ('60111', 'A patient');
+  insert into public.conversations (contact_id, whatsapp_number_id) select c.id, n.id from public.contacts c, public.whatsapp_numbers n;`);
+const chat = (await pg.query("select id from public.conversations")).rows[0].id;
+const as = async (uid, q, args) => {
+  await pg.exec(`set role authenticated; select set_config('test.uid', '${uid}', false)`);
+  try { return (await pg.query(q, args)).rows; } catch (e) { return { error: e.message }; } finally { await pg.exec("reset role"); }
+};
+const people = [{ id: aina, name: "Nur Aina", teams: ["clinical"] }, { id: farid, name: "Farid", teams: ["finance"] }, { id: siti, name: "Siti", teams: ["finance", "stock"] }];
+const by = (id) => people.find((p) => p.id === id);
+const note = async (who, text) => (await as(who, "select public.add_team_note($1, $2, $3, $4) as r", [chat, text, T.tagsIn(text, T.taggables(people)), T.idsFor(by(who))]))[0].r;
+const items = async () => (await as(aina, "select * from public.team_items order by updated_at desc")).map((i) => ({ ...i, updated_at: i.updated_at.toISOString() }));
+const view = async (v, who) => T.viewItems(await items(), T.viewIds(v, by(who), people)).length;
+
+await check("tags are read from the words: typed or picked, any case, never an e-mail address", () => {
+  const all = T.taggables(people);
+  eq(T.tagsIn("@Finance boleh semak? cc @nuraina", all), [team("finance"), aina]);
+  eq(T.tagsIn("@ClinicalStaff, tolong", all), [team("clinical")]);
+  eq(T.tagsIn("mail aina@finance.com or @nobody", all), []);
+  eq(T.typingTag("tolong @fin"), "fin"); eq(T.typingTag("a@fin"), null); eq(T.typingTag("hi @"), "");
+});
+await check("two people of one name: the one picked, or both when nobody was", () => {
+  const all = T.taggables([{ id: "a", name: "Siti", teams: [] }, { id: "b", name: "Siti", teams: [] }]);
+  eq(T.tagsIn("@Siti", all, ["b"]), ["b"]); eq(T.tagsIn("@Siti", all), ["a", "b"]);
+});
+await check("a CMS role becomes its department; an admin's or a marketing one's is none", () => {
+  eq(["CLINICAL", "doctor", "PANEL", "HR", "FINANCE", "STOCK", "ADMIN", "MARKETING_PROJECT", undefined].map(T.teamOfCmsRole), ["clinical", "clinical", "panel", "hr", "finance", "stock", null, null, null]);
+});
+await check("tagging Finance puts the chat in Finance's inbox and its people's, once", async () => {
+  eq(await note(aina, "@Finance dah bayar?"), [team("finance")]);
+  eq([await view(team("finance"), aina), await view("mine", farid), await view("mine", siti), await view("mine", aina), await view(team("hr"), aina)], [1, 1, 1, 0, 0]);
+  eq(T.peopleFor([team("finance")], people).map((p) => p.name), ["Farid", "Siti"]);
+  eq((await as(farid, "select mentions from public.notes"))[0].mentions, [team("finance")]);
+});
+await check("opening the chat makes it seen for that person only", async () => {
+  await as(farid, "select public.team_seen($1, $2)", [chat, T.idsFor(by(farid))]);
+  eq([T.unseen(await items(), T.idsFor(by(farid)), farid), T.unseen(await items(), T.idsFor(by(siti)), siti)], [0, 1]);
+});
+await check("a reply with no tag goes back to whoever asked", async () => {
+  eq(await note(farid, "Sudah, resit ada"), [aina]);
+  eq(await view("mine", aina), 1);
+  eq(await note(siti, "ok @Siti"), [aina]); // never to oneself
+});
+await check("Done takes it out of that inbox alone; a new tag brings it back as new", async () => {
+  await as(farid, "update public.team_items set done_at = now(), done_by = $1 where to_id = $2", [farid, team("finance")]);
+  const open = async () => (await items()).filter((i) => !i.done_at).map((i) => i.to_id);
+  eq(await open(), [aina]);
+  eq(await note(farid, "nota biasa"), []); // the question is closed: nobody is bothered
+  await note(aina, "@finance sekali lagi");
+  eq((await open()).sort(), [aina, team("finance")].sort());
+  eq(T.unseen(await items(), T.idsFor(by(farid)), farid), 1);
+});
+await check("someone who is not a member reads nothing, tags nobody, and picks no team", async () => {
+  eq(await as(stranger, "select * from public.team_items"), []);
+  assert.ok((await as(stranger, "select public.add_team_note($1, 'x', $2, '{}')", [chat, [aina]])).error);
+  assert.match((await as(farid, "update public.profiles set teams = '{hr}'")).error, /permission denied/);
+});
+await check("a long note is kept whole; the inbox holds its start", async () => {
+  await note(aina, "@HR " + "x".repeat(900));
+  eq((await pg.query("select max(length(body))::int as a from public.team_items")).rows[0].a, 200);
+  eq((await pg.query("select max(length(body))::int as a from public.notes")).rows[0].a, 904);
+});
+console.log(`${n} checks passed.`);
+await pg.close();

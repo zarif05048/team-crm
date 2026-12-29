@@ -1,11 +1,13 @@
 "use client";
 
-import { useState, useTransition, useMemo } from "react";
+import { useRef, useState, useTransition, useMemo } from "react";
 import { useRouter } from "next/navigation";
-import { Send, Lock, MessageSquare, StickyNote, Zap } from "lucide-react";
+import { AtSign, Send, Lock, MessageSquare, StickyNote, User, Users, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { LineBadge } from "@/components/ui/line-badge";
 import { cn } from "@/lib/utils";
+import { useTeam } from "@/components/inbox/team-inbox";
+import { idsFor, taggables, tagsIn, typingTag, type Taggable, type TeamKey } from "@/lib/team";
 import type { CannedReply } from "@/lib/types";
 import {
   sendReply,
@@ -17,6 +19,7 @@ interface Member {
   id: string;
   full_name: string | null;
   email: string | null;
+  teams?: TeamKey[];
 }
 
 interface SendableLine {
@@ -54,6 +57,7 @@ export function Composer({
   const router = useRouter();
   const [mode, setMode] = useState<Mode>("reply");
   const [text, setText] = useState("");
+  const input = useRef<HTMLTextAreaElement>(null);
   const [mentions, setMentions] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [showCanned, setShowCanned] = useState(false);
@@ -76,25 +80,30 @@ export function Composer({
   };
 
   // Detect a trailing "@query" to drive the mention autocomplete (note mode).
-  const mentionQuery = useMemo(() => {
-    if (mode !== "note") return null;
-    const m = text.match(/@(\w*)$/);
-    return m ? m[1].toLowerCase() : null;
-  }, [text, mode]);
+  const everyone = useMemo(
+    () => taggables(members.map((m) => ({ id: m.id, name: m.full_name || m.email || "", teams: m.teams ?? [] }))),
+    [members],
+  );
+  const mentionQuery = mode === "note" ? typingTag(text) : null;
+  const mentionMatches = mentionQuery === null ? []
+    : everyone.filter((t) => t.token.toLowerCase().includes(mentionQuery)).slice(0, 12);
+  // who this note will reach, as the server will read it
+  const tagged = mode === "note" ? tagsIn(text, everyone, mentions) : [];
+  // tagging nobody, it goes back to whoever tagged this person here (add_team_note)
+  const team = useTeam();
+  const mine = team ? idsFor(team.me) : [];
+  const askers = [...new Set((team?.items ?? [])
+    .filter((i) => i.conversation_id === conversationId && mine.includes(i.to_id) && i.from_id && i.from_id !== team?.me.id)
+    .map((i) => team?.nameOf(i.from_id)))];
 
-  const mentionMatches =
-    mentionQuery !== null
-      ? members
-          .filter((u) =>
-            (u.full_name ?? u.email ?? "").toLowerCase().includes(mentionQuery),
-          )
-          .slice(0, 5)
-      : [];
-
-  const pickMention = (u: Member) => {
-    const name = (u.full_name ?? u.email ?? "").replace(/\s+/g, "");
-    setText((t) => t.replace(/@(\w*)$/, `@${name} `));
-    setMentions((ms) => (ms.includes(u.id) ? ms : [...ms, u.id]));
+  const pickMention = (t: Taggable) => {
+    setText((s) => s.replace(/@[\p{L}\p{N}]*$/u, `@${t.token} `));
+    setMentions((ms) => (ms.includes(t.id) ? ms : [...ms, t.id]));
+    input.current?.focus();
+  };
+  const openTags = () => {
+    setText((s) => (typingTag(s) !== null ? s : `${s}${s && !/\s$/.test(s) ? " " : ""}@`));
+    input.current?.focus();
   };
 
   const submit = () => {
@@ -109,6 +118,7 @@ export function Composer({
       if (res.ok) {
         setText("");
         setMentions([]);
+        if (mode === "note") team?.reload();
         // Sent from a DIFFERENT line -> that reply lives in that line's own
         // thread; jump there so staff see it in context.
         if ("conversationId" in res && res.conversationId && res.conversationId !== conversationId) {
@@ -130,9 +140,11 @@ export function Composer({
   };
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === "Enter" && !e.shiftKey && mentionMatches.length === 0) {
+    if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
-      submit();
+      // the first suggestion, unless its whole name is already typed
+      if (mentionMatches.length && !mentionMatches.some((t) => t.token.toLowerCase() === mentionQuery)) pickMention(mentionMatches[0]);
+      else submit();
     }
   };
 
@@ -274,15 +286,17 @@ export function Composer({
         <div className="relative">
           {/* Mention autocomplete */}
           {mentionMatches.length > 0 && (
-            <ul className="absolute bottom-full mb-1 w-56 overflow-hidden rounded-lg border border-slate-200 bg-surface shadow-lg">
-              {mentionMatches.map((u) => (
-                <li key={u.id}>
+            <ul className="absolute bottom-full z-20 mb-1 max-h-64 w-64 max-w-full overflow-y-auto rounded-lg border border-slate-200 bg-surface shadow-lg">
+              {mentionMatches.map((t) => (
+                <li key={t.id}>
                   <button
                     type="button"
-                    onClick={() => pickMention(u)}
-                    className="block w-full px-3 py-2 text-left text-sm text-slate-700 hover:bg-slate-100"
+                    onClick={() => pickMention(t)}
+                    className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-slate-700 hover:bg-slate-100"
                   >
-                    {u.full_name ?? u.email}
+                    {t.team ? <Users className="h-4 w-4 shrink-0 text-amber-600" /> : <User className="h-4 w-4 shrink-0 text-slate-400" />}
+                    <span className="min-w-0 flex-1 truncate">{t.name}</span>
+                    {t.team && <span className="text-xs text-slate-400">Team</span>}
                   </button>
                 </li>
               ))}
@@ -292,14 +306,21 @@ export function Composer({
 
 
           <div className="flex items-end gap-2">
+            {isNote && (
+              <button type="button" onClick={openTags} aria-label="Tag a team or a colleague" title="Tag a team or a colleague"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-amber-300 text-amber-700 hover:bg-amber-50">
+                <AtSign className="h-4 w-4" />
+              </button>
+            )}
             <textarea
+              ref={input}
               value={text}
               onChange={(e) => setText(e.target.value)}
               onKeyDown={onKeyDown}
               rows={1}
               placeholder={
                 isNote
-                  ? "Write an internal note… (@ to mention)"
+                  ? "Internal note… @ to tag"
                   : "Type a reply…"
               }
               className={cn(
@@ -324,7 +345,10 @@ export function Composer({
           </div>
           {isNote && (
             <p className="mt-1 text-[11px] text-amber-600">
-              🔒 Internal — your team sees this, the customer never does.
+              {tagged.length > 0
+                ? `Goes to the inbox of ${tagged.map((id) => everyone.find((t) => t.id === id)?.name).join(", ")}.`
+                : askers.length > 0 ? `Goes back to ${askers.join(", ")}. The customer never sees it.`
+                : "🔒 Internal — your team sees this, the customer never does."}
             </p>
           )}
         </div>

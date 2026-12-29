@@ -3,13 +3,16 @@ import { cookies } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { CACHE_TAGS, invalidateLookupCache } from "@/lib/data/cache";
+import { teamOfCmsRole } from "@/lib/team";
 import { cmsEmail } from "@/lib/cms-account";
 import { DAY_COOKIE, DAY_SECONDS, dayPass, readCmsPass } from "@/lib/cms-pass";
 
 /**
  * GET /auth/cms?pass=… — "Open CRM" in the clinic CMS (lib/cms-pass.ts).
  * Finds or makes the staff member's account, signs this browser in to it and
- * goes to the inbox. No e-mail is sent and no password exists.
+ * goes to the inbox. No e-mail is sent and no password exists. One login for
+ * both (owner, 29 Dec 2026): a browser signed in here some other way becomes
+ * the person who is signed in to the CMS.
  */
 export async function GET(request: NextRequest) {
   const go = (path: string) => {
@@ -22,11 +25,6 @@ export async function GET(request: NextRequest) {
   if (!pass) return go("/login?cms=expired");
 
   const supabase = await createClient();
-  // Someone already using the CRM with their own e-mail here stays themselves:
-  // their name is on their chats and notes.
-  const { data: now } = await supabase.auth.getClaims();
-  if (now?.claims && !now.claims.app_metadata?.cms_sid) return go("/inbox");
-
   const admin = createAdminClient();
   const email = cmsEmail(pass.sid);
   const { error: makeError } = await admin.auth.admin.createUser({
@@ -57,6 +55,9 @@ export async function GET(request: NextRequest) {
   }
   // a column newer databases have; ignored where it is missing
   await admin.from("profiles").update({ approved: true }).eq("id", link.user.id);
+  // their department, until an admin sets it in Settings (same: the column may be missing)
+  const team = teamOfCmsRole(pass.dept);
+  if (team) await admin.from("profiles").update({ teams: [team] }).eq("id", link.user.id).is("teams", null);
   invalidateLookupCache(CACHE_TAGS.team);
 
   const { error: signInError } = await supabase.auth.verifyOtp({

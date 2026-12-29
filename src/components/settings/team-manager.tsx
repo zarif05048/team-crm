@@ -10,11 +10,13 @@ import {
   createMember,
   updateMemberRole,
   removeMember,
+  setMemberTeams,
 } from "@/app/(app)/settings/actions";
 import { isCmsAccount } from "@/lib/cms-account";
+import { TEAMS, type TeamKey } from "@/lib/team";
 import type { Profile, Role } from "@/lib/types";
 
-type Member = Pick<Profile, "id" | "full_name" | "email" | "role">;
+type Member = Pick<Profile, "id" | "full_name" | "email" | "role" | "teams">;
 
 export function TeamManager({
   members,
@@ -56,6 +58,15 @@ export function TeamManager({
   const changeRole = (id: string, role: Role) =>
     start(async () => {
       const res = await updateMemberRole(id, role);
+      if (!res.ok) setError(res.error ?? "Failed.");
+      refresh();
+    });
+
+  const toggleTeam = (m: Member, key: TeamKey) =>
+    start(async () => {
+      setError(null);
+      const now = m.teams ?? [];
+      const res = await setMemberTeams(m.id, now.includes(key) ? now.filter((k) => k !== key) : [...now, key]);
       if (!res.ok) setError(res.error ?? "Failed.");
       refresh();
     });
@@ -136,7 +147,7 @@ export function TeamManager({
           const isSelf = m.id === currentUserId;
           const viaCms = isCmsAccount(m.email);
           return (
-            <li key={m.id} className="flex items-center gap-3 px-4 py-3">
+            <li key={m.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
               <Avatar name={m.full_name ?? m.email} className="h-9 w-9" />
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-medium text-slate-900">
@@ -170,6 +181,19 @@ export function TeamManager({
                   <Trash2 className="h-4 w-4" />
                 </button>
               )}
+              <div role="group" aria-label={`Teams of ${m.full_name ?? m.email}`} className="flex basis-full flex-wrap gap-1.5 sm:pl-12">
+                {TEAMS.map((t) => {
+                  const on = !!m.teams?.includes(t.key);
+                  return (
+                    <button key={t.key} type="button" aria-pressed={on} disabled={pending} onClick={() => toggleTeam(m, t.key)}
+                      className={on
+                        ? "min-h-8 rounded-full bg-brand-600 px-3 text-xs font-semibold text-white disabled:opacity-60"
+                        : "min-h-8 rounded-full border border-slate-200 px-3 text-xs font-medium text-slate-600 hover:bg-slate-100 disabled:opacity-60"}>
+                      {t.label}
+                    </button>
+                  );
+                })}
+              </div>
             </li>
           );
         })}

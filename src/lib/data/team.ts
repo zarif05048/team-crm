@@ -1,20 +1,28 @@
 import { createClient } from "@/lib/supabase/server";
 import { getAuthUser } from "@/lib/supabase/auth";
 import { getCachedProfiles } from "@/lib/data/cache";
+import type { TeamPerson } from "@/lib/team";
 import type { Profile } from "@/lib/types";
 
 /** All team members, for assignment dropdowns and @mention pickers. */
 export async function getTeamMembers(): Promise<
-  Pick<Profile, "id" | "full_name" | "email" | "role">[]
+  Pick<Profile, "id" | "full_name" | "email" | "role" | "teams">[]
 > {
   const profiles = await getCachedProfiles();
-  return profiles.map(({ id, full_name, email, role }) => ({
+  return profiles.map(({ id, full_name, email, role, teams }) => ({
     id,
     full_name,
     email,
     role,
+    teams,
   }));
 }
+
+/** The same people as "@" in a note knows them (lib/team.ts). */
+export async function getTeamPeople(): Promise<TeamPerson[]> {
+  return (await getCachedProfiles()).map(asPerson);
+}
+export const asPerson = (p: Profile): TeamPerson => ({ id: p.id, name: p.full_name || p.email || "Unknown", teams: p.teams ?? [] });
 
 /** The currently signed-in member's profile (uses local JWT claims + cached team list). */
 export async function getCurrentProfile(): Promise<Profile | null> {

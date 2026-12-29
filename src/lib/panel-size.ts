@@ -1,4 +1,6 @@
 export const RESIZE_HANDLE_WIDTH = 10;
+/** The narrowest each inbox column gets: together they still fit a 1024 px screen. */
+export const TEAM_MIN = 150, INBOX_MIN = 280, THREAD_MIN = 360;
 
 export function panelBounds(containerWidth: number, min: number, max: number, minRemaining: number) {
   return { min, max: Math.max(min, Math.min(max, Math.floor(containerWidth) - RESIZE_HANDLE_WIDTH - minRemaining)) };
