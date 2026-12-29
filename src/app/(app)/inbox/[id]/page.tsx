@@ -1,6 +1,6 @@
 import { BRAND, clinicIn } from "@/lib/brand";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { ChevronLeft } from "lucide-react";
 import { Avatar } from "@/components/ui/avatar";
 import { LineBadge } from "@/components/ui/line-badge";
@@ -20,8 +20,8 @@ import {
   THREAD_SEARCH_MESSAGE_LIMIT,
 } from "@/lib/data/conversations";
 import { getNotes } from "@/lib/data/notes";
-import { getTeamMembers } from "@/lib/data/team";
-import { roomOf, TEAMS } from "@/lib/team";
+import { asPerson, getCurrentProfile, getTeamMembers } from "@/lib/data/team";
+import { mayEnter, roomOf, TEAMS } from "@/lib/team";
 import { TeamChat } from "@/components/inbox/team-chat";
 import { TeamBar } from "@/components/inbox/team-inbox";
 import { getCannedReplies } from "@/lib/data/canned";
@@ -40,7 +40,11 @@ export default async function ThreadPage({
   searchParams: Promise<{ q?: string }>;
 }) {
   const [{ id }, { q }] = await Promise.all([params, searchParams]);
-  if (roomOf(id)) return <TeamChat key={id} room={id} />; // a team's own chat, not a patient's
+  if (roomOf(id)) { // a team's own chat, not a patient's
+    const me = await getCurrentProfile();
+    if (!me || !mayEnter(id, asPerson(me))) redirect("/inbox");
+    return <TeamChat key={id} room={id} />;
+  }
   // Opened from a message hit in the inbox search: the match can be much older
   // than the usual 300-message window, so load deeper for this one render.
   const searchQuery = (q ?? "").slice(0, 100);

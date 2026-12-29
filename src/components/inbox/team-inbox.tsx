@@ -3,20 +3,20 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { AtSign, Banknote, Boxes, Check, Handshake, IdCard, Inbox, Megaphone, MessagesSquare, Stethoscope, UsersRound } from "lucide-react";
+import { AtSign, Banknote, Boxes, Check, Crown, Handshake, IdCard, Inbox, Megaphone, MessagesSquare, Stethoscope, UsersRound } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { Avatar } from "@/components/ui/avatar";
 import { LineBadge } from "@/components/ui/line-badge";
 import { contactName } from "@/lib/contact-phone";
 import { cn, formatTime } from "@/lib/utils";
-import { EVERYONE, idsFor, roomsFor, TEAMS, unseen, viewIds, viewItems, type TeamItem, type TeamKind, type TeamMessage, type TeamPerson } from "@/lib/team";
+import { EVERYONE, idsFor, roomsFor, TEAMS, teamsSeen, unseen, viewIds, viewItems, type TeamItem, type TeamKind, type TeamMessage, type TeamPerson } from "@/lib/team";
 
-/* The Team column (owner, 29 Dec 2026): each department's inbox, and each
-   person's own, holding the chats they were tagged in and nobody has marked
+/* The Team column (owner, 29 Dec 2026): a person's own department's inbox —
+   every department's for BOD — holding the chats it was tagged in and nobody has marked
    done. Read once, then again only when a tag changes — never on the inbox's
    own refreshes, which run on every message. */
 
-export type TeamView = "all" | "mine" | string;
+export type TeamView = "all" | string;
 
 interface TeamState {
   items: TeamItem[];
@@ -168,9 +168,9 @@ function useChats(me: TeamPerson): ChatState {
   return useMemo(() => ({ ready, unread, arrived, reads, markRead, add }), [ready, unread, arrived, reads, markRead, add]);
 }
 
-const ICON: Record<TeamKind, typeof Inbox> = { clinical: Stethoscope, panel: Handshake, hr: IdCard, finance: Banknote, stock: Boxes, marketing: Megaphone };
+const ICON: Record<TeamKind, typeof Inbox> = { clinical: Stethoscope, panel: Handshake, hr: IdCard, finance: Banknote, stock: Boxes, marketing: Megaphone, bod: Crown };
 export const viewLabel = (view: TeamView) =>
-  view === "mine" ? "Tagged me" : TEAMS.find((t) => t.id === view)?.label ?? "Inbox";
+  TEAMS.find((t) => t.id === view)?.label ?? "Inbox";
 
 /** The column on a computer; the same choices as a row that slides, above the list on a phone. */
 export function TeamNav({ view, onView, people, row = false }: {
@@ -181,13 +181,12 @@ export function TeamNav({ view, onView, people, row = false }: {
   const { items, me, chat } = team;
   const choices = [
     { key: "all", label: "All chats", icon: Inbox, n: 0, fresh: false },
-    { key: "mine", label: "Tagged me", icon: AtSign },
     { key: EVERYONE, label: "Everyone chat", icon: UsersRound },
-    ...TEAMS.map((t) => ({ key: t.id, label: t.label, icon: ICON[t.kind] })),
+    ...teamsSeen(me).map((t) => ({ key: t.id, label: t.label, icon: ICON[t.kind] })),
   ].map((c) => {
     if (c.key === "all") return { ...c, n: 0, fresh: false };
-    const ids = viewIds(c.key, me, people);
-    const own = c.key === "mine" || me.teams.some((k) => TEAMS.find((t) => t.key === k)?.id === c.key);
+    const ids = viewIds(c.key, people);
+    const own = me.teams.some((k) => TEAMS.find((t) => t.key === k)?.id === c.key);
     const said = chat.unread[c.key] ?? 0; // in the team's own chat
     return { ...c, n: viewItems(items, ids).length + said, fresh: said > 0 || (own && unseen(items, ids, me.id) > 0) };
   });
@@ -220,7 +219,7 @@ export function TeamList({ view, people }: { view: TeamView; people: TeamPerson[
   if (!team) return null;
   if (!team.ready) return <Empty title="Not switched on yet" text="An admin runs 2026-12-29_team_inbox.sql once in Supabase → SQL Editor." />;
   const said = team.chat.unread[view] ?? 0;
-  const chatRow = view !== "mine" && (
+  const chatRow = (
     <Link href={`/inbox/${view}`} className={cn("flex items-center gap-3 border-b border-slate-200 px-4 py-3", pathname === `/inbox/${view}` ? "bg-brand-50" : "hover:bg-slate-50")}>
       <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand-100 text-primary"><MessagesSquare className="h-5 w-5" /></span>
       <span className="min-w-0 flex-1">
@@ -230,10 +229,10 @@ export function TeamList({ view, people }: { view: TeamView; people: TeamPerson[
       {said > 0 && <span className="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-[#ef4444] px-1.5 text-[11px] font-bold text-white">{said > 99 ? "99+" : said}</span>}
     </Link>
   );
-  const ids = viewIds(view, team.me, people);
+  const ids = viewIds(view, people);
   const rows = viewItems(team.items, ids);
   if (!rows.length) return <>{chatRow}<Empty title="Nothing waiting"
-    text={view === "mine" ? "Chats where a colleague tags you, or your team, appear here." : `Write @${viewLabel(view).replace(/\s/g, "")} in a patient's chat note and it appears here.`} /></>;
+    text={`Write @${viewLabel(view).replace(/\s/g, "")} in a patient's chat note and it appears here.`} /></>;
   return (
     <>{chatRow}
     <ul className="divide-y divide-slate-100">

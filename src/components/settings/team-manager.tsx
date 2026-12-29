@@ -14,7 +14,7 @@ import {
   syncTeam,
 } from "@/app/(app)/settings/actions";
 import { isCmsAccount } from "@/lib/cms-account";
-import { TEAMS, type TeamKey } from "@/lib/team";
+import { BOD, TEAMS, type TeamKey } from "@/lib/team";
 import type { Profile, Role } from "@/lib/types";
 
 type Member = Pick<Profile, "id" | "full_name" | "email" | "role" | "teams">;
@@ -212,7 +212,7 @@ export function TeamManager({
                 </button>
               )}
               <div role="group" aria-label={`Teams of ${m.full_name ?? m.email}`} className="flex basis-full flex-wrap gap-1.5 sm:pl-12">
-                {TEAMS.map((t) => {
+                {TEAMS.filter((t) => t.key !== BOD).map((t) => {
                   const on = !!m.teams?.includes(t.key);
                   const byCms = cms && viaCms && (!fixed || fixed.includes(m.email ?? ""));
                   if (byCms && !on) return null;

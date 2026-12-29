@@ -1,5 +1,6 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { CACHE_TAGS, invalidateLookupCache } from "@/lib/data/cache";
+import { TEAMS } from "@/lib/team";
 import { planStaff, readStaff, type Account } from "@/lib/cms-staff-plan";
 
 /** This CRM takes its people from a clinic CMS. */
@@ -22,6 +23,8 @@ export async function syncCmsStaff(): Promise<StaffSync> {
     const { data, error } = await admin.from("profiles").select("*").or(`email.like.cms-${list.org}-%,email.like.portal-${list.org}-%`);
     if (error) return { ok: false, error: error.message };
     const { make, change, shut, fixed } = planStaff(list, data as Account[]);
+    // which chat is which team's, for the database's own check; ignored where that script has not been run
+    await admin.from("team_rooms").upsert(TEAMS.map(({ key, id }) => ({ key, id })));
     const problems: string[] = [];
     const save = async (id: string, patch: Record<string, unknown>) => {
       const { error: e } = await admin.from("profiles").update(patch).eq("id", id);

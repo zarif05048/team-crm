@@ -44,7 +44,7 @@ const people = [{ id: aina, name: "Nur Aina", teams: ["clinical-dungun"] }, { id
 const by = (id) => people.find((p) => p.id === id);
 const note = async (who, text) => (await as(who, "select public.add_team_note($1, $2, $3, $4) as r", [chat, text, T.tagsIn(text, T.taggables(people)), T.idsFor(by(who))]))[0].r;
 const items = async () => (await as(aina, "select * from public.team_items order by updated_at desc")).map((i) => ({ ...i, updated_at: i.updated_at.toISOString() }));
-const view = async (v, who) => T.viewItems(await items(), T.viewIds(v, by(who), people)).length;
+const view = async (v, who) => T.viewItems(await items(), v === "mine" ? T.idsFor(by(who)) : T.viewIds(v, people)).length;
 
 await check("tags are read from the words: typed or picked, any case, never an e-mail address", () => {
   const all = T.taggables(people);
@@ -63,10 +63,10 @@ await check("a CMS role becomes its department, clinical by branch; an admin's i
 });
 await check("a clinic with one branch has one clinical team, and no two teams share an id", () => {
   const one = load([{ key: "sihat", branch: "Sihat" }]);
-  eq(one.TEAMS.map((t) => t.label), ["Clinical staff", "Panel", "HR", "Finance", "Stock", "Marketing"]);
+  eq(one.TEAMS.map((t) => t.label), ["Clinical staff", "Panel", "HR", "Finance", "Stock", "Marketing", "BOD"]);
   eq(one.teamsOfCmsRole("CLINICAL", "Klinik Sihat"), ["clinical"]);
-  eq(T.TEAMS.map((t) => t.label), ["Clinical Dungun", "Clinical Paka", "Panel", "HR", "Finance", "Stock", "Marketing"]);
-  eq(new Set(T.TEAMS.map((t) => t.id)).size, 7);
+  eq(T.TEAMS.map((t) => t.label), ["Clinical Dungun", "Clinical Paka", "Panel", "HR", "Finance", "Stock", "Marketing", "BOD"]);
+  eq(new Set(T.TEAMS.map((t) => t.id)).size, 8);
   assert.ok(T.TEAMS.every((t) => /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(t.id)));
 });
 await check("tagging Finance puts the chat in Finance's inbox and its people's, once", async () => {
@@ -81,7 +81,7 @@ await check("opening the chat makes it seen for that person only", async () => {
 });
 await check("a reply with no tag goes back to whoever asked", async () => {
   eq(await note(farid, "Sudah, resit ada"), [aina]);
-  eq(await view("mine", aina), 1);
+  eq([await view("mine", aina), await view(team("clinical-dungun"), aina)], [1, 1]); // in her team's inbox
   eq(await note(siti, "ok @Siti"), [aina]); // never to oneself
 });
 await check("Done takes it out of that inbox alone; a new tag brings it back as new", async () => {
@@ -144,11 +144,34 @@ await check("a stranger reads and writes nothing in the chats", async () => {
   assert.ok((await say(stranger, T.EVERYONE, "hi")).error);
 });
 await check("whose phone a message reaches: clinical by the roster, the rest by who is signed in", () => {
-  const all = [{ id: "pc", name: "Clinical", teams: ["clinical-dungun"] }, { id: "siti", name: "Siti", teams: ["clinical-dungun"], portal: "1-55" }, { id: "fin", name: "Finance", teams: ["finance"] }, { id: "boss", name: "Boss", teams: [] }];
+  const all = [{ id: "pc", name: "Clinical", teams: ["clinical-dungun"] }, { id: "siti", name: "Siti", teams: ["clinical-dungun"], portal: "1-55" }, { id: "fin", name: "Finance", teams: ["finance"] }, { id: "boss", name: "Boss", teams: ["bod"] }];
   const r = (room, writers, me) => T.tagRoutes(T.roomIds(room, writers, all), all, me);
   eq(r(T.EVERYONE, ["siti"], "boss"), { clinics: ["Dungun", "Paka"], sids: [], devices: ["fin"], without: ["pc", "fin"] });
-  eq(r(team("clinical-dungun"), ["siti", "pc", "fin"], "boss"), { clinics: ["Dungun"], sids: [], devices: ["fin"], without: ["pc", "fin"] });
-  eq(r(team("finance"), ["siti", "boss"], "fin"), { clinics: [], sids: ["1-55"], devices: ["boss"], without: ["boss"] });
+  eq(r(team("clinical-dungun"), ["siti", "pc", "fin"], "boss"), { clinics: ["Dungun"], sids: [], devices: [], without: ["pc"] });
+  eq(r(team("finance"), ["siti", "boss"], "fin"), { clinics: [], sids: [], devices: ["boss"], without: ["boss"] });
+});
+await check("each person sees their own team; BOD every team", () => {
+  const seen = (...teams) => T.teamsSeen({ teams }).map((t) => t.key);
+  eq([seen("finance"), seen(), seen("bod").length], [["finance"], [], 8]);
+  eq([T.mayEnter(team("hr"), { teams: ["finance"] }), T.mayEnter(T.EVERYONE, { teams: [] }), T.mayEnter(team("hr"), { teams: ["bod"] }), T.mayEnter(team("bod"), { teams: ["hr"] })], [false, true, true, false]);
+  eq(T.cleanTeams(["bod", "hr"]), ["hr"], "BOD is never chosen");
+});
+// 2026-12-29_team_private.sql: the database holds the same rule
+const priv = file("supabase/migrations/2026-12-29_team_private.sql");
+await pg.exec(priv); await pg.exec(priv);
+await pg.query("update public.profiles set teams = '{clinical-dungun}', role = 'agent' where id = $1", [aina]);
+await pg.query("update public.profiles set teams = '{finance}', role = 'agent' where id = $1", [farid]);
+await pg.query("update public.profiles set teams = null, role = 'admin' where id = $1", [siti]);
+const rooms = async (who) => [...new Set((await as(who, "select room from public.team_messages")).map((r) => T.roomOf(r.room).label))].sort();
+await check("the database gives a team's chat to that team and BOD alone", async () => {
+  await say(siti, team("clinical-paka"), "untuk Paka");
+  eq([await rooms(aina), await rooms(farid), await rooms(siti), await rooms(stranger)], [["Everyone"], ["Everyone", "Finance"], ["Clinical Paka", "Everyone", "Finance"], []]);
+  assert.ok((await say(aina, team("finance"), "x")).error); assert.ok(!(await say(aina, team("clinical-dungun"), "ok")).error);
+  assert.ok((await as(aina, "select * from public.team_rooms")).error);
+});
+await check("the script's list of teams is the CRM's own", async () => {
+  const list = (await pg.query("select key, id from public.team_rooms where key <> 'clinical'")).rows;
+  eq(list.map((r) => `${r.key} ${r.id}`).sort(), [...T.TEAMS.map((t) => `${t.key} ${t.id}`)].sort());
 });
 console.log(`${n} checks passed.`);
 await pg.close();

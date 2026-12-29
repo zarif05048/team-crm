@@ -2,7 +2,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getAuthUser } from "@/lib/supabase/auth";
 import { isGuest, portalSid } from "@/lib/cms-account";
 import { getCachedProfiles } from "@/lib/data/cache";
-import type { TeamPerson } from "@/lib/team";
+import { BOD, cleanTeams, type TeamPerson } from "@/lib/team";
 import type { Profile } from "@/lib/types";
 
 /** All team members, for assignment dropdowns and @mention pickers. */
@@ -23,7 +23,7 @@ export async function getTeamMembers(): Promise<
 export async function getTeamPeople(): Promise<TeamPerson[]> {
   return (await getCachedProfiles()).filter((p) => !isGuest(p.email)).map(asPerson);
 }
-export const asPerson = (p: Profile): TeamPerson => ({ id: p.id, name: p.full_name || p.email || "Unknown", teams: p.teams ?? [],
+export const asPerson = (p: Profile): TeamPerson => ({ id: p.id, name: p.full_name || p.email || "Unknown", teams: [...cleanTeams(p.teams), ...(p.role === "admin" ? [BOD] : [])],
   ...(portalSid(p.email) && { portal: portalSid(p.email)! }) });
 
 /** The currently signed-in member's profile (uses local JWT claims + cached team list). */

@@ -9,11 +9,14 @@
 // Marketing, and clinical staff per clinic, came the same day.
 import { BRAND, clinicIn, type Clinic } from "./brand";
 
-export type TeamKind = "clinical" | "panel" | "hr" | "finance" | "stock" | "marketing";
+export type TeamKind = "clinical" | "panel" | "hr" | "finance" | "stock" | "marketing" | "bod";
 export type TeamKey = string;
 /** `clinic`: the branch a clinical team works at, "" when there is only one. */
 export interface Team { key: TeamKey; kind: TeamKind; id: string; label: string; clinic?: string }
 const id = (n: string) => `7ea30000-0000-4000-8000-${n.padStart(12, "0")}`;
+
+/** Every admin is in this team and nobody else is; it is never chosen or stored (data/team.ts asPerson). */
+export const BOD = "bod";
 
 /** Clinical staff are a team per clinic, the rest work for all of them (owner, 29 Dec 2026). */
 export const teamsOf = (clinics: readonly Pick<Clinic, "key" | "branch">[]): Team[] => [
@@ -25,10 +28,11 @@ export const teamsOf = (clinics: readonly Pick<Clinic, "key" | "branch">[]): Tea
   { key: "finance", kind: "finance", id: id("4"), label: "Finance" },
   { key: "stock", kind: "stock", id: id("5"), label: "Stock" },
   { key: "marketing", kind: "marketing", id: id("6"), label: "Marketing" },
+  { key: BOD, kind: "bod", id: id("7"), label: "BOD" },
 ];
 export const TEAMS: readonly Team[] = teamsOf(BRAND.clinics);
 
-export const cleanTeams = (v: unknown): TeamKey[] => (Array.isArray(v) ? TEAMS.map((t) => t.key).filter((k) => v.includes(k)) : []);
+export const cleanTeams = (v: unknown): TeamKey[] => (Array.isArray(v) ? TEAMS.map((t) => t.key).filter((k) => k !== BOD && v.includes(k)) : []);
 
 /** The department a clinic CMS role works in (CMS client/src/roles.ts). */
 const CMS_ROLE: Record<string, TeamKind> = {
@@ -44,6 +48,10 @@ export function teamsOfCmsRole(role: string | null | undefined, branch?: string 
 
 /** `portal`: their CMS id, when the Staff Portal is what notifies them. */
 export interface TeamPerson { id: string; name: string; teams: TeamKey[]; portal?: string }
+
+/** Whose inbox and chat a person sees (owner, 29 Dec 2026): their own team's; BOD, every team's.
+ *  The database holds the chats to the same rule (2026-12-29_team_private.sql). */
+export const teamsSeen = (p: { teams: readonly TeamKey[] }): Team[] => TEAMS.filter((t) => p.teams.includes(BOD) || p.teams.includes(t.key));
 
 /** Whose tags reach this person: their own, and their departments'. */
 export const idsFor = (p: { id: string; teams?: readonly TeamKey[] | null }): string[] =>
@@ -77,15 +85,16 @@ export const roomOf = (room: string): { id: string; label: string; team?: Team }
   const team = TEAMS.find((t) => t.id === room);
   return team ? { id: room, label: team.label, team } : null;
 };
+export const mayEnter = (room: string, p: { teams: readonly TeamKey[] }) => room === EVERYONE || teamsSeen(p).some((t) => t.id === room);
 /** The rooms whose messages count as new for this person without their having written there. */
 export const roomsFor = (p: { teams?: readonly TeamKey[] | null }): string[] =>
   [EVERYONE, ...TEAMS.filter((t) => p.teams?.includes(t.key)).map((t) => t.id)];
 /** Who a message there is for, as tagged ids (tagRoutes): the room's team, and
- *  whoever else wrote in it lately. `writers`: their ids. */
+ *  BOD if they wrote in it lately. `writers`: ids of who did. */
 export function roomIds(room: string, writers: readonly string[], people: readonly TeamPerson[]): string[] {
   const inTeam = (p: TeamPerson, t: Team) => p.teams.includes(t.key);
   const team = roomOf(room)?.team;
-  if (team) return [team.id, ...people.filter((p) => writers.includes(p.id) && !inTeam(p, team)).map((p) => p.id)];
+  if (team) return [team.id, ...people.filter((p) => writers.includes(p.id) && p.teams.includes(BOD) && !inTeam(p, team)).map((p) => p.id)];
   // everyone: clinical staff by the roster, so not by name as well
   const clinical = TEAMS.filter((t) => t.clinic !== undefined);
   return [...TEAMS.map((t) => t.id), ...people.filter((p) => !p.portal && !clinical.some((t) => inTeam(p, t))).map((p) => p.id)];
@@ -132,10 +141,9 @@ export interface TeamItem {
   } | null;
 }
 
-/** Whose items a view gathers: "mine", or a department's id — which holds what
- *  its people were tagged in by name as well. */
-export function viewIds(view: string, me: TeamPerson, people: readonly TeamPerson[]): string[] {
-  if (view === "mine") return idsFor(me);
+/** Whose items a department's inbox gathers: its own, and what its people were
+ *  tagged in by name — an answer to one of them comes back here too. */
+export function viewIds(view: string, people: readonly TeamPerson[]): string[] {
   const team = TEAMS.find((t) => t.id === view);
   return team ? [team.id, ...people.filter((p) => p.teams.includes(team.key)).map((p) => p.id)] : [];
 }

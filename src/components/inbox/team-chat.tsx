@@ -6,10 +6,11 @@ import { ChevronLeft, MessagesSquare, SendHorizontal } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { sendTeamMessage } from "@/app/(app)/inbox/team-chat-actions";
 import { useTeam } from "@/components/inbox/team-inbox";
-import { EVERYONE, roomOf, type TeamMessage } from "@/lib/team";
+import { BOD, EVERYONE, roomOf, TEAMS, type TeamMessage } from "@/lib/team";
 import { cn } from "@/lib/utils";
 
 const PAGE = 50;
+const roomOfBod = TEAMS.find((t) => t.key === BOD)?.id;
 const zone = { timeZone: "Asia/Kuala_Lumpur" } as const;
 const dayFmt = new Intl.DateTimeFormat("en-GB", { ...zone, weekday: "short", day: "numeric", month: "short" });
 const timeFmt = new Intl.DateTimeFormat("en-US", { ...zone, hour: "2-digit", minute: "2-digit" });
@@ -78,7 +79,7 @@ export function TeamChat({ room }: { room: string }) {
         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-100 text-primary"><MessagesSquare className="h-4 w-4" /></span>
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-semibold text-slate-900">{label} chat</p>
-          <p className="truncate text-xs text-slate-400">All CRM users can read this</p>
+          <p className="truncate text-xs text-slate-400">{room === EVERYONE ? "All staff can read this" : room === roomOfBod ? "Only BOD can read this" : "Only this team and BOD can read this"}</p>
         </div>
       </header>
 
