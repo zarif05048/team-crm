@@ -8,9 +8,8 @@ import ts from "typescript";
 import { PGlite } from "@electric-sql/pglite";
 
 const file = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
-const mod = { exports: {} };
-vm.runInNewContext(ts.transpileModule(file("src/lib/team.ts"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, { module: mod, exports: mod.exports, Set });
-const T = mod.exports;
+const load = (clinics) => { const mod = { exports: {} }; vm.runInNewContext(ts.transpileModule(file("src/lib/team.ts"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, { module: mod, exports: mod.exports, Set, require: () => ({ BRAND: { clinics }, clinicIn: (s) => clinics.find((c) => (s ?? "").includes(c.branch)) ?? null }) }); return mod.exports; };
+const T = load([{ key: "dungun", branch: "Dungun" }, { key: "paka", branch: "Paka" }]);
 let n = 0;
 const check = async (label, fn) => { await fn(); n++; console.log("PASS  " + label); };
 const eq = (a, b, m) => assert.deepEqual(JSON.parse(JSON.stringify(a)), b, m);
@@ -41,7 +40,7 @@ const as = async (uid, q, args) => {
   await pg.exec(`set role authenticated; select set_config('test.uid', '${uid}', false)`);
   try { return (await pg.query(q, args)).rows; } catch (e) { return { error: e.message }; } finally { await pg.exec("reset role"); }
 };
-const people = [{ id: aina, name: "Nur Aina", teams: ["clinical"] }, { id: farid, name: "Farid", teams: ["finance"] }, { id: siti, name: "Siti", teams: ["finance", "stock"] }];
+const people = [{ id: aina, name: "Nur Aina", teams: ["clinical-dungun"] }, { id: farid, name: "Farid", teams: ["finance"] }, { id: siti, name: "Siti", teams: ["finance", "stock"] }];
 const by = (id) => people.find((p) => p.id === id);
 const note = async (who, text) => (await as(who, "select public.add_team_note($1, $2, $3, $4) as r", [chat, text, T.tagsIn(text, T.taggables(people)), T.idsFor(by(who))]))[0].r;
 const items = async () => (await as(aina, "select * from public.team_items order by updated_at desc")).map((i) => ({ ...i, updated_at: i.updated_at.toISOString() }));
@@ -50,7 +49,7 @@ const view = async (v, who) => T.viewItems(await items(), T.viewIds(v, by(who), 
 await check("tags are read from the words: typed or picked, any case, never an e-mail address", () => {
   const all = T.taggables(people);
   eq(T.tagsIn("@Finance boleh semak? cc @nuraina", all), [team("finance"), aina]);
-  eq(T.tagsIn("@ClinicalStaff, tolong", all), [team("clinical")]);
+  eq(T.tagsIn("@ClinicalDungun, @clinicalpaka tolong", all), [team("clinical-dungun"), team("clinical-paka")]);
   eq(T.tagsIn("mail aina@finance.com or @nobody", all), []);
   eq(T.typingTag("tolong @fin"), "fin"); eq(T.typingTag("a@fin"), null); eq(T.typingTag("hi @"), "");
 });
@@ -58,8 +57,17 @@ await check("two people of one name: the one picked, or both when nobody was", (
   const all = T.taggables([{ id: "a", name: "Siti", teams: [] }, { id: "b", name: "Siti", teams: [] }]);
   eq(T.tagsIn("@Siti", all, ["b"]), ["b"]); eq(T.tagsIn("@Siti", all), ["a", "b"]);
 });
-await check("a CMS role becomes its department; an admin's or a marketing one's is none", () => {
-  eq(["CLINICAL", "doctor", "PANEL", "HR", "FINANCE", "STOCK", "ADMIN", "MARKETING_PROJECT", undefined].map(T.teamOfCmsRole), ["clinical", "clinical", "panel", "hr", "finance", "stock", null, null, null]);
+await check("a CMS role becomes its department, clinical by branch; an admin's is none", () => {
+  eq(["PANEL", "HR", "finance", "STOCK", "MARKETING_PROJECT", "ADMIN", undefined].map((r) => T.teamsOfCmsRole(r, "Klinik Hijraa 24JAM Dungun")), [["panel"], ["hr"], ["finance"], ["stock"], ["marketing"], [], []]);
+  eq(["Klinik Hijraa 24JAM Dungun", "Klinik Hijraa 24JAM Paka", ""].map((b) => T.teamsOfCmsRole("CLINICAL", b)), [["clinical-dungun"], ["clinical-paka"], ["clinical-dungun", "clinical-paka"]]);
+});
+await check("a clinic with one branch has one clinical team, and no two teams share an id", () => {
+  const one = load([{ key: "sihat", branch: "Sihat" }]);
+  eq(one.TEAMS.map((t) => t.label), ["Clinical staff", "Panel", "HR", "Finance", "Stock", "Marketing"]);
+  eq(one.teamsOfCmsRole("CLINICAL", "Klinik Sihat"), ["clinical"]);
+  eq(T.TEAMS.map((t) => t.label), ["Clinical Dungun", "Clinical Paka", "Panel", "HR", "Finance", "Stock", "Marketing"]);
+  eq(new Set(T.TEAMS.map((t) => t.id)).size, 7);
+  assert.ok(T.TEAMS.every((t) => /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(t.id)));
 });
 await check("tagging Finance puts the chat in Finance's inbox and its people's, once", async () => {
   eq(await note(aina, "@Finance dah bayar?"), [team("finance")]);

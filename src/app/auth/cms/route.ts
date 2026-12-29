@@ -3,7 +3,7 @@ import { cookies } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { CACHE_TAGS, invalidateLookupCache } from "@/lib/data/cache";
-import { teamOfCmsRole } from "@/lib/team";
+import { teamsOfCmsRole } from "@/lib/team";
 import { cmsEmail } from "@/lib/cms-account";
 import { DAY_COOKIE, DAY_SECONDS, dayPass, readCmsPass } from "@/lib/cms-pass";
 
@@ -56,8 +56,8 @@ export async function GET(request: NextRequest) {
   // a column newer databases have; ignored where it is missing
   await admin.from("profiles").update({ approved: true }).eq("id", link.user.id);
   // their department, until an admin sets it in Settings (same: the column may be missing)
-  const team = teamOfCmsRole(pass.dept);
-  if (team) await admin.from("profiles").update({ teams: [team] }).eq("id", link.user.id).is("teams", null);
+  const teams = teamsOfCmsRole(pass.dept, pass.branch);
+  if (teams.length) await admin.from("profiles").update({ teams }).eq("id", link.user.id).is("teams", null);
   invalidateLookupCache(CACHE_TAGS.team);
 
   const { error: signInError } = await supabase.auth.verifyOtp({

@@ -3,13 +3,13 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { AtSign, Banknote, Boxes, Check, Handshake, IdCard, Inbox, Stethoscope } from "lucide-react";
+import { AtSign, Banknote, Boxes, Check, Handshake, IdCard, Inbox, Megaphone, Stethoscope } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { Avatar } from "@/components/ui/avatar";
 import { LineBadge } from "@/components/ui/line-badge";
 import { contactName } from "@/lib/contact-phone";
 import { cn, formatTime } from "@/lib/utils";
-import { idsFor, TEAMS, unseen, viewIds, viewItems, type TeamItem, type TeamKey, type TeamPerson } from "@/lib/team";
+import { idsFor, TEAMS, unseen, viewIds, viewItems, type TeamItem, type TeamKind, type TeamPerson } from "@/lib/team";
 
 /* The Team column (owner, 29 Dec 2026): each department's inbox, and each
    person's own, holding the chats they were tagged in and nobody has marked
@@ -102,7 +102,7 @@ export function TeamProvider({ me, people, children }: { me: TeamPerson; people:
   return <TeamContext.Provider value={value}>{children}</TeamContext.Provider>;
 }
 
-const ICON: Record<TeamKey, typeof Inbox> = { clinical: Stethoscope, panel: Handshake, hr: IdCard, finance: Banknote, stock: Boxes };
+const ICON: Record<TeamKind, typeof Inbox> = { clinical: Stethoscope, panel: Handshake, hr: IdCard, finance: Banknote, stock: Boxes, marketing: Megaphone };
 export const viewLabel = (view: TeamView) =>
   view === "mine" ? "Tagged me" : TEAMS.find((t) => t.id === view)?.label ?? "Inbox";
 
@@ -116,7 +116,7 @@ export function TeamNav({ view, onView, people, row = false }: {
   const choices = [
     { key: "all", label: "All chats", icon: Inbox, n: 0, fresh: false },
     { key: "mine", label: "Tagged me", icon: AtSign },
-    ...TEAMS.map((t) => ({ key: t.id as string, label: t.label as string, icon: ICON[t.key] })),
+    ...TEAMS.map((t) => ({ key: t.id, label: t.label, icon: ICON[t.kind] })),
   ].map((c) => {
     if (c.key === "all") return { ...c, n: 0, fresh: false };
     const ids = viewIds(c.key, me, people);
@@ -131,12 +131,14 @@ export function TeamNav({ view, onView, people, row = false }: {
         <button key={key} type="button" onClick={() => onView(key)} aria-pressed={view === key}
           className={cn("flex shrink-0 items-center gap-2 text-sm font-medium transition-colors",
             row ? "h-10 rounded-full border px-3" : "w-full rounded-lg px-2.5 py-2 text-left",
+            n > 0 && "font-bold",
             view === key ? "border-brand-200 bg-brand-100 text-primary" : "border-slate-200 text-slate-600 hover:bg-slate-100")}>
           <Icon className="h-4 w-4 shrink-0" />
           <span className="min-w-0 flex-1 truncate">{label}</span>
           {n > 0 && (
-            <span title={fresh ? "New for you" : "Waiting"} className={cn("inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1.5 text-[11px] font-bold",
-              fresh ? "bg-brand-500 text-white" : "bg-slate-200 text-slate-600")}>{n > 99 ? "99+" : n}</span>
+            // glaring on purpose (owner, 29 Dec 2026): red until Done, and beating while it is new to this person
+            <span title={fresh ? "New for you" : "Waiting"} className={cn("inline-flex h-6 min-w-6 shrink-0 items-center justify-center rounded-full bg-[#e60012] px-1.5 text-xs font-extrabold text-white shadow-[0_0_0_3px_rgba(230,0,18,0.25)]",
+              fresh && "motion-safe:animate-pulse")}>{n > 99 ? "99+" : n}</span>
           )}
         </button>
       ))}

@@ -6,25 +6,40 @@
 //
 // A department has a fixed id shaped like a person's, so a tag is one list of
 // ids whoever it names (notes.mentions, team_items.to_id). Never change an id.
+// Marketing, and clinical staff per clinic, came the same day.
+import { BRAND, clinicIn, type Clinic } from "./brand";
 
-export const TEAMS = [
-  { key: "clinical", id: "7ea30000-0000-4000-8000-000000000001", label: "Clinical staff" },
-  { key: "panel", id: "7ea30000-0000-4000-8000-000000000002", label: "Panel" },
-  { key: "hr", id: "7ea30000-0000-4000-8000-000000000003", label: "HR" },
-  { key: "finance", id: "7ea30000-0000-4000-8000-000000000004", label: "Finance" },
-  { key: "stock", id: "7ea30000-0000-4000-8000-000000000005", label: "Stock" },
-] as const;
-export type TeamKey = (typeof TEAMS)[number]["key"];
+export type TeamKind = "clinical" | "panel" | "hr" | "finance" | "stock" | "marketing";
+export type TeamKey = string;
+export interface Team { key: TeamKey; kind: TeamKind; id: string; label: string }
+const id = (n: string) => `7ea30000-0000-4000-8000-${n.padStart(12, "0")}`;
 
-export const isTeamKey = (s: unknown): s is TeamKey => TEAMS.some((t) => t.key === s);
+/** Clinical staff are a team per clinic, the rest work for all of them (owner, 29 Dec 2026). */
+export const teamsOf = (clinics: readonly Pick<Clinic, "key" | "branch">[]): Team[] => [
+  ...(clinics.length > 1
+    ? clinics.map((c, i) => ({ key: `clinical-${c.key}`, kind: "clinical" as const, id: id(i ? `1${String(i).padStart(2, "0")}` : "1"), label: `Clinical ${c.branch}` }))
+    : [{ key: "clinical", kind: "clinical" as const, id: id("1"), label: "Clinical staff" }]),
+  { key: "panel", kind: "panel", id: id("2"), label: "Panel" },
+  { key: "hr", kind: "hr", id: id("3"), label: "HR" },
+  { key: "finance", kind: "finance", id: id("4"), label: "Finance" },
+  { key: "stock", kind: "stock", id: id("5"), label: "Stock" },
+  { key: "marketing", kind: "marketing", id: id("6"), label: "Marketing" },
+];
+export const TEAMS: readonly Team[] = teamsOf(BRAND.clinics);
+
 export const cleanTeams = (v: unknown): TeamKey[] => (Array.isArray(v) ? TEAMS.map((t) => t.key).filter((k) => v.includes(k)) : []);
 
 /** The department a clinic CMS role works in (CMS client/src/roles.ts). */
-const CMS_ROLE: Record<string, TeamKey> = {
+const CMS_ROLE: Record<string, TeamKind> = {
   CLINICAL: "clinical", DOCTOR: "clinical", NURSE: "clinical", RECEPTIONIST: "clinical", PHARMACIST: "clinical",
-  PANEL: "panel", HR: "hr", FINANCE: "finance", STOCK: "stock",
+  PANEL: "panel", HR: "hr", FINANCE: "finance", STOCK: "stock", MARKETING: "marketing", MARKETING_PROJECT: "marketing",
 };
-export const teamOfCmsRole = (role: string | null | undefined): TeamKey | null => CMS_ROLE[String(role ?? "").toUpperCase()] ?? null;
+/** `branch`: as the CMS names it. Clinical staff of no one branch are in every clinic's team. */
+export function teamsOfCmsRole(role: string | null | undefined, branch?: string | null): TeamKey[] {
+  const teams = TEAMS.filter((t) => t.kind === CMS_ROLE[String(role ?? "").toUpperCase()]);
+  const own = teams.filter((t) => t.key === `clinical-${clinicIn(branch)?.key}`);
+  return (own.length ? own : teams).map((t) => t.key);
+}
 
 export interface TeamPerson { id: string; name: string; teams: TeamKey[] }
 

@@ -120,7 +120,7 @@ export function InboxShell({
 
   return (
     <TeamProvider me={me} people={people}>
-    <ResizableSplit id="team" label="Resize team and inbox" defaultWidth={184}
+    <ResizableSplit id="team" label="Resize team and inbox" defaultWidth={216}
       minWidth={TEAM_MIN} maxWidth={280} minRemaining={INBOX_MIN + RESIZE_HANDLE_WIDTH + THREAD_MIN}
       className="w-full"
       leftClassName="hidden flex-col border-r border-slate-200 bg-surface lg:flex"
