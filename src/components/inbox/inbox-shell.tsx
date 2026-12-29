@@ -6,6 +6,7 @@ import { Search, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ConversationList } from "@/components/inbox/conversation-list";
 import { MessageResults } from "@/components/inbox/message-results";
+import { InboxChatsProvider } from "@/components/inbox/inbox-chats";
 import { useInboxSearch } from "@/components/inbox/use-inbox-search";
 import { lineLabel } from "@/components/ui/line-badge";
 import { BRAND } from "@/lib/brand";
@@ -219,7 +220,7 @@ export function InboxShell({
           )}
         </div>
       </>}>
-      {children}
+      <InboxChatsProvider value={conversations}>{children}</InboxChatsProvider>
     </ResizableSplit>
   );
 }

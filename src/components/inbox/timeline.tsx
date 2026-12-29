@@ -1,11 +1,14 @@
 "use client";
 
-import { useEffect, useMemo, useRef } from "react";
-import { AlertCircle, Check, CheckCheck, Lock } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { AlertCircle, Check, CheckCheck, Forward, Lock, Paperclip, X } from "lucide-react";
 import { cn, formatFullTime, formatTime } from "@/lib/utils";
+import { ForwardDialog } from "@/components/inbox/forward-dialog";
 import { useThreadSearch } from "@/components/inbox/thread-search";
 import { useThreadRealtime } from "@/components/inbox/use-thread-realtime";
+import { Button } from "@/components/ui/button";
 import { Highlight } from "@/components/ui/highlight";
+import { forwardContent, isFileNote, isWhatsappFile, MAX_FORWARD_MESSAGES } from "@/lib/forward";
 import type { Message } from "@/lib/types";
 import type { NoteWithAuthor } from "@/lib/data/notes";
 
@@ -27,12 +30,33 @@ export function Timeline({
   messages: serverMessages,
   notes: serverNotes,
   memberNames,
+  lineId,
+  botLine,
 }: {
   conversationId: string;
   messages: Message[];
   notes: NoteWithAuthor[];
   memberNames: Record<string, string>;
+  /** the line this chat is on, and whether it is one of the WhatsApp bot lines */
+  lineId: string;
+  botLine: boolean;
 }) {
+  // Forwarding, as on WhatsApp: pick messages here, then the chats in the
+  // dialog. Null = not picking. Ids belong to the chat they were picked in.
+  const [picked, setPicked] = useState<{ chat: string; ids: string[] } | null>(null);
+  const [choosing, setChoosing] = useState(false);
+  const [hint, setHint] = useState<string | null>(null);
+  const picking = picked?.chat === conversationId ? picked.ids : null;
+  const stopPicking = () => { setPicked(null); setChoosing(false); setHint(null); };
+  const toggle = (m: Message) => {
+    const c = forwardContent(m, botLine);
+    if (typeof c === "string") { setHint(c); return; }
+    const now = picking ?? [];
+    if (now.includes(m.id)) { setHint(null); setPicked({ chat: conversationId, ids: now.filter((id) => id !== m.id) }); return; }
+    if (now.length >= MAX_FORWARD_MESSAGES) { setHint(`Up to ${MAX_FORWARD_MESSAGES} messages at a time.`); return; }
+    setHint(null);
+    setPicked({ chat: conversationId, ids: [...now, m.id] });
+  };
   const bottomRef = useRef<HTMLDivElement>(null);
   const itemRefs = useRef(new Map<string, HTMLDivElement | null>());
   const { open, query, activeKey, reportMatches } = useThreadSearch();
@@ -101,6 +125,7 @@ export function Timeline({
   }
 
   return (
+    <>
     <div className="flex min-w-0 flex-1 flex-col gap-2 overflow-y-auto bg-slate-50 px-3 py-4 sm:px-6">
       {items.map((item) => {
         const key = itemKey(item);
@@ -116,6 +141,10 @@ export function Timeline({
                 m={item.data}
                 query={query}
                 active={activeKey === key}
+                botLine={botLine}
+                picking={picking !== null}
+                picked={picking?.includes(item.data.id) ?? false}
+                onPick={() => toggle(item.data)}
               />
             ) : (
               <NoteCard
@@ -130,6 +159,38 @@ export function Timeline({
       })}
       <div ref={bottomRef} />
     </div>
+    {(picking || hint) && (
+      <div className="flex min-h-12 shrink-0 items-center gap-2 border-t border-slate-200 bg-surface px-3 py-1.5 sm:px-4">
+        <button
+          type="button"
+          onClick={stopPicking}
+          aria-label="Stop forwarding"
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100"
+        >
+          <X className="h-4 w-4" />
+        </button>
+        <p role="status" className="min-w-0 flex-1 text-sm text-slate-700">
+          {hint ?? (picking?.length ? `${picking.length} selected` : "Tap the messages to forward")}
+        </p>
+        {picking && (
+          <Button size="sm" disabled={!picking.length} onClick={() => setChoosing(true)}>
+            <Forward className="h-4 w-4" />
+            Forward
+          </Button>
+        )}
+      </div>
+    )}
+    {choosing && picking && picking.length > 0 && (
+      <ForwardDialog
+        conversationId={conversationId}
+        lineId={lineId}
+        botLine={botLine}
+        messages={messages.filter((m) => picking.includes(m.id))}
+        onClose={() => setChoosing(false)}
+        onDone={(said) => { stopPicking(); setHint(said); }}
+      />
+    )}
+    </>
   );
 }
 
@@ -137,15 +198,54 @@ function MessageBubble({
   m,
   query,
   active,
+  botLine,
+  picking,
+  picked,
+  onPick,
 }: {
   m: Message;
   query: string;
   active: boolean;
+  botLine: boolean;
+  /** messages are being picked to forward: a tap anywhere on the row picks */
+  picking: boolean;
+  picked: boolean;
+  onPick: () => void;
 }) {
   const outbound = m.direction === "outbound";
   const fromBot = outbound && m.sent_by_bot;
+  const blocked = typeof forwardContent(m, botLine) === "string";
+  // a photo or file the CRM only has the words of — say that there was one
+  const file = isWhatsappFile(m, botLine) && !isFileNote(m.body);
   return (
-    <div className={cn("flex", outbound ? "justify-end" : "justify-start")}>
+    <div
+      {...(picking ? {
+        role: "checkbox", tabIndex: 0, "aria-checked": picked, "aria-disabled": blocked,
+        "aria-label": `Forward: ${(m.body ?? "picture").slice(0, 80)}`,
+        onClick: onPick,
+        onKeyDown: (e: React.KeyboardEvent) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); onPick(); } },
+      } : {})}
+      className={cn(
+        "group flex items-center gap-1.5",
+        outbound ? "justify-end" : "justify-start",
+        picking && "-mx-2 cursor-pointer select-none rounded-lg px-2 py-0.5",
+        picked && "bg-brand-100/60",
+        picking && blocked && "opacity-50",
+      )}
+    >
+      {picking && (
+        <span
+          aria-hidden
+          className={cn(
+            "flex h-5 w-5 shrink-0 items-center justify-center rounded-md border",
+            outbound && "mr-auto",
+            picked ? "border-brand-600 bg-brand-600 text-white" : "border-slate-400 bg-surface",
+          )}
+        >
+          {picked && <Check className="h-3.5 w-3.5" />}
+        </span>
+      )}
+      {!picking && !blocked && outbound && <ForwardButton onClick={onPick} />}
       <div
         className={cn(
           "max-w-[85%] rounded-2xl px-3 py-2 text-sm shadow-sm sm:max-w-[75%]",
@@ -165,6 +265,12 @@ function MessageBubble({
             className="mb-1 max-h-64 w-full rounded-lg object-contain"
           />
         )}
+        {file && (
+          <p className="mb-0.5 flex items-center gap-1 text-xs opacity-80">
+            <Paperclip className="h-3 w-3" />
+            <span>{FILE_WORD[m.type] ?? "File"} — see it on the clinic&apos;s WhatsApp</span>
+          </p>
+        )}
         <p className="whitespace-pre-wrap break-words">
           <Highlight text={m.body ?? ""} query={query} active={active} />
         </p>
@@ -181,7 +287,25 @@ function MessageBubble({
           {outbound && <Ticks status={m.status} />}
         </p>
       </div>
+      {!picking && !blocked && !outbound && <ForwardButton onClick={onPick} />}
     </div>
+  );
+}
+
+const FILE_WORD: Record<string, string> = { image: "Photo", video: "Video", audio: "Voice note", document: "Document" };
+
+/** Beside each bubble: faint on a touch screen, on hover with a mouse. */
+function ForwardButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label="Forward this message"
+      title="Forward"
+      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 focus-visible:opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:focus-visible:opacity-100"
+    >
+      <Forward className="h-4 w-4" />
+    </button>
   );
 }
 

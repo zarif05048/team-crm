@@ -16,6 +16,13 @@ export interface InboxSearchResults {
   messages: MessageHit[];
 }
 
+/** Chats by the person's name or phone — the forward window's search. */
+export async function searchChats(query: string): Promise<ConversationListRow[]> {
+  const supabase = await createClient();
+  if (!(await getAuthUser(supabase))) return [];
+  return searchConversations(query);
+}
+
 /**
  * Inbox search, server half. Two things the browser cannot do over the loaded
  * list: chats older than the newest 200 it holds, and the text of every message

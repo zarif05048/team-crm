@@ -158,6 +158,8 @@ export default async function ThreadPage({
           messages={messages}
           notes={notes}
           memberNames={memberNames}
+          lineId={conversation.whatsapp_number.id}
+          botLine={conversation.whatsapp_number.phone_number_id?.startsWith("unofficial:") ?? false}
         />
 
         <Composer
