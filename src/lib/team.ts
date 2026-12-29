@@ -11,14 +11,15 @@ import { BRAND, clinicIn, type Clinic } from "./brand";
 
 export type TeamKind = "clinical" | "panel" | "hr" | "finance" | "stock" | "marketing";
 export type TeamKey = string;
-export interface Team { key: TeamKey; kind: TeamKind; id: string; label: string }
+/** `clinic`: the branch a clinical team works at, "" when there is only one. */
+export interface Team { key: TeamKey; kind: TeamKind; id: string; label: string; clinic?: string }
 const id = (n: string) => `7ea30000-0000-4000-8000-${n.padStart(12, "0")}`;
 
 /** Clinical staff are a team per clinic, the rest work for all of them (owner, 29 Dec 2026). */
 export const teamsOf = (clinics: readonly Pick<Clinic, "key" | "branch">[]): Team[] => [
   ...(clinics.length > 1
-    ? clinics.map((c, i) => ({ key: `clinical-${c.key}`, kind: "clinical" as const, id: id(i ? `1${String(i).padStart(2, "0")}` : "1"), label: `Clinical ${c.branch}` }))
-    : [{ key: "clinical", kind: "clinical" as const, id: id("1"), label: "Clinical staff" }]),
+    ? clinics.map((c, i) => ({ key: `clinical-${c.key}`, kind: "clinical" as const, id: id(i ? `1${String(i).padStart(2, "0")}` : "1"), label: `Clinical ${c.branch}`, clinic: c.branch }))
+    : [{ key: "clinical", kind: "clinical" as const, id: id("1"), label: "Clinical staff", clinic: "" }]),
   { key: "panel", kind: "panel", id: id("2"), label: "Panel" },
   { key: "hr", kind: "hr", id: id("3"), label: "HR" },
   { key: "finance", kind: "finance", id: id("4"), label: "Finance" },
@@ -41,7 +42,8 @@ export function teamsOfCmsRole(role: string | null | undefined, branch?: string 
   return (own.length ? own : teams).map((t) => t.key);
 }
 
-export interface TeamPerson { id: string; name: string; teams: TeamKey[] }
+/** `portal`: their CMS id, when the Staff Portal is what notifies them. */
+export interface TeamPerson { id: string; name: string; teams: TeamKey[]; portal?: string }
 
 /** Whose tags reach this person: their own, and their departments'. */
 export const idsFor = (p: { id: string; teams?: readonly TeamKey[] | null }): string[] =>
@@ -50,6 +52,21 @@ export const idsFor = (p: { id: string; teams?: readonly TeamKey[] | null }): st
 /** The people behind tagged ids, departments opened up. */
 export const peopleFor = (ids: readonly string[], people: readonly TeamPerson[]): TeamPerson[] =>
   people.filter((p) => idsFor(p).some((id) => ids.includes(id)));
+
+/** How a tag travels (owner, 29 Dec 2026: clinical "only goes to who currently
+ *  working on that shift"; the others "based on who logged in"). `clinics` and
+ *  `sids` go through the CMS, which has the roster; `devices` are CRM accounts.
+ *  `without`: the devices when the CMS cannot do its part. */
+export function tagRoutes(ids: readonly string[], people: readonly TeamPerson[], me: string) {
+  const clinical = TEAMS.filter((t) => t.clinic !== undefined && ids.includes(t.id));
+  const devices = (to: readonly string[]) => peopleFor(to, people).filter((p) => !p.portal && p.id !== me).map((p) => p.id);
+  return {
+    clinics: clinical.map((t) => t.clinic!),
+    sids: people.filter((p) => p.portal && p.id !== me && ids.includes(p.id)).map((p) => p.portal!),
+    devices: devices(ids.filter((id) => !clinical.some((t) => t.id === id))),
+    without: devices(ids),
+  };
+}
 
 export interface Taggable { id: string; name: string; token: string; team: boolean }
 const tokenOf = (name: string) => name.normalize("NFC").replace(/[^\p{L}\p{N}]+/gu, "");

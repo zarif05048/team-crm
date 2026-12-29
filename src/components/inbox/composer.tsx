@@ -60,6 +60,7 @@ export function Composer({
   const input = useRef<HTMLTextAreaElement>(null);
   const [mentions, setMentions] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [told, setTold] = useState<string | null>(null); // who a tag reached on shift
   const [showCanned, setShowCanned] = useState(false);
   const [pending, start] = useTransition();
   // Which line to send from. Default = this thread's own line when it is one of
@@ -110,6 +111,7 @@ export function Composer({
     const body = text.trim();
     if (!body || pending) return;
     setError(null);
+    setTold(null);
     start(async () => {
       const res =
         mode === "reply"
@@ -119,6 +121,7 @@ export function Composer({
         setText("");
         setMentions([]);
         if (mode === "note") team?.reload();
+        if ("told" in res) setTold(res.told ?? null);
         // Sent from a DIFFERENT line -> that reply lives in that line's own
         // thread; jump there so staff see it in context.
         if ("conversationId" in res && res.conversationId && res.conversationId !== conversationId) {
@@ -226,6 +229,7 @@ export function Composer({
         </div>
       )}
 
+      {told && <p role="status" className="mb-2 rounded-lg bg-slate-100 px-3 py-1.5 text-xs text-slate-600">{told}</p>}
       {error && (
         <p className="mb-2 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-600">
           {error}

@@ -19,7 +19,7 @@ export async function syncCmsStaff(): Promise<StaffSync> {
     if (!list) return { ok: false, error: `The clinic CMS did not give its staff list (${res.status}). Nothing was changed.` };
 
     const admin = createAdminClient();
-    const { data, error } = await admin.from("profiles").select("*").like("email", `cms-${list.org}-%`);
+    const { data, error } = await admin.from("profiles").select("*").or(`email.like.cms-${list.org}-%,email.like.portal-${list.org}-%`);
     if (error) return { ok: false, error: error.message };
     const { make, change, shut, fixed } = planStaff(list, data as Account[]);
     const problems: string[] = [];

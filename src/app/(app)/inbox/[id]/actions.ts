@@ -406,7 +406,7 @@ export async function sendTemplateReply(
 //  Collaboration: assignment, status, internal notes
 // ---------------------------------------------------------------------------
 
-export type ActionState = { ok: boolean; error?: string };
+export type ActionState = { ok: boolean; error?: string; told?: string };
 
 /** Assign (or unassign with null) a conversation to a team member. */
 export async function assignConversation(
@@ -480,8 +480,8 @@ export async function addNote(
   const userId = await getSignedInUserId(supabase);
   if (!userId) return { ok: false, error: "Not signed in." };
 
-  const error = await noteAndTag(supabase, userId, conversationId, text, mentions);
-  return error ? { ok: false, error } : { ok: true };
+  const { error, told } = await noteAndTag(supabase, userId, conversationId, text, mentions);
+  return error ? { ok: false, error } : { ok: true, told };
 }
 
 /** Move a conversation to a lead-pipeline stage. */

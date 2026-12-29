@@ -20,6 +20,8 @@ export interface CmsPass {
   dept: string; // their role in the CMS, which names their team (lib/team.ts); "" from an older CMS
   guest: boolean; // the provider's superadmin, not this clinic's staff (lib/cms-account.ts)
   branch: string; // the branch they work at, as the CMS names it; "" = all, or an older CMS
+  portal: boolean; // came from the Staff Portal on their own phone, for this shift only
+  until: number; // when their shift's access ends (unix seconds); 0 = the usual day
 }
 
 export const DAY_COOKIE = "crm_cms_day";
@@ -54,15 +56,18 @@ export function readCmsPass(pass: string | null | undefined): CmsPass | null {
       dept: String(p.dept ?? "").slice(0, 40),
       guest: p.guest === true,
       branch: String(p.branch ?? "").slice(0, 120),
+      portal: p.portal === true,
+      until: Number(p.until) > 0 ? Math.floor(Number(p.until)) : 0,
     };
   } catch {
     return null;
   }
 }
 
-/** "until.signature": this account may use its session until then. */
-export function dayPass(userId: string): string {
-  const until = nowSeconds() + DAY_SECONDS;
+/** "until.signature": this account may use its session until then — a day, or sooner when `end` says so. */
+export function dayPass(userId: string, end = 0): string {
+  const day = nowSeconds() + DAY_SECONDS;
+  const until = end ? Math.min(end, day) : day;
   return `${until}.${hmac(hmac(secret(), "crm-day-v1"), `${userId}:${until}`)}`;
 }
 export function dayPassOk(value: string | undefined, userId: string): boolean {

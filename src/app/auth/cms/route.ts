@@ -5,7 +5,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { CACHE_TAGS, invalidateLookupCache } from "@/lib/data/cache";
 import { teamsOfCmsRole } from "@/lib/team";
 import { syncCmsStaff } from "@/lib/cms-staff";
-import { cmsEmail, guestEmail } from "@/lib/cms-account";
+import { cmsEmail, guestEmail, portalEmail } from "@/lib/cms-account";
 import { chatPath, DAY_COOKIE, DAY_SECONDS, dayPass, NEXT_COOKIE, readCmsPass } from "@/lib/cms-pass";
 
 /**
@@ -27,7 +27,7 @@ export async function GET(request: NextRequest) {
 
   const supabase = await createClient();
   const admin = createAdminClient();
-  const email = pass.guest ? guestEmail(pass.sid) : cmsEmail(pass.sid);
+  const email = (pass.guest ? guestEmail : pass.portal ? portalEmail : cmsEmail)(pass.sid);
   const { error: makeError } = await admin.auth.admin.createUser({
     email,
     email_confirm: true,
@@ -69,7 +69,7 @@ export async function GET(request: NextRequest) {
     console.error("[cms sign-in] session:", signInError.message);
     return go("/login?cms=failed");
   }
-  (await cookies()).set(DAY_COOKIE, dayPass(link.user.id), {
+  (await cookies()).set(DAY_COOKIE, dayPass(link.user.id, pass.until), {
     httpOnly: true,
     secure: request.nextUrl.protocol === "https:",
     sameSite: "lax",
@@ -78,7 +78,8 @@ export async function GET(request: NextRequest) {
   });
   // the rest of the team, as the CMS has it today — once a sign-in, so no schedule is needed
   after(async () => { const r = await syncCmsStaff(); if (!r.ok) console.error("[cms staff]", r.error); });
-  const res = go(chatPath(request.cookies.get(NEXT_COOKIE)?.value) ?? "/inbox");
+  const next = request.nextUrl.searchParams.get("next") ?? undefined;
+  const res = go(chatPath(next) ?? chatPath(request.cookies.get(NEXT_COOKIE)?.value) ?? "/inbox");
   res.cookies.delete(NEXT_COOKIE);
   return res;
 }

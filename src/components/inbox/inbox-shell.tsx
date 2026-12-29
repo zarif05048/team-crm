@@ -143,7 +143,7 @@ export function InboxShell({
             {filtered.length + olderResults.length}
           </span>}
         </header>
-        <NotifyBar />
+        {!me.portal && <NotifyBar />}
         <TeamNav view={view} onView={setView} people={people} row />
 
         {view !== "all" ? (

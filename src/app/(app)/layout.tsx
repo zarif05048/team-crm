@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { getCurrentProfile } from "@/lib/data/team";
 import { idsFor } from "@/lib/team";
+import { portalSid } from "@/lib/cms-account";
 import { brandProblem } from "@/lib/brand-check";
 import { WorkspaceLayout } from "@/components/workspace-layout";
 import { AttentionAlerts } from "@/components/notifications/attention-alerts";
@@ -26,7 +27,7 @@ export default async function AppLayout({
       )}
       <WorkspaceLayout profile={profile}>{children}</WorkspaceLayout>
       <AttentionAlerts ids={idsFor({ id: profile.id, teams: profile.teams })} />
-      <PushSetup />
+      {!portalSid(profile.email) && <PushSetup />}
     </>
   );
 }

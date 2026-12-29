@@ -33,5 +33,8 @@ eq(p.shut, ["id-3-7"], "who left is locked out; an old e-mail account, another c
 eq(plan([boss], [settled[0], { ...settled[1], approved: false }]).shut, []);
 eq(plan([boss, fin], [settled[0], { ...settled[1], approved: false }]).change, [{ id: "id-3-7", patch: { approved: true } }], "someone who comes back is let in again");
 eq(readStaff({ org: 3, staff: [boss, { ...fin, sid: "4-7" }] }).staff.map((s) => s.sid), ["3-1"], "another clinic's person in the answer is dropped");
+const port = { sid: "3-20", name: "SITI", role: "agent", dept: "CLINICAL", branch: "Klinik Paka", portal: true };
+eq(plan([boss, port], [settled[0]]).make.map((w) => [w.email, w.teams]), [["portal-3-20@cms.invalid", ["clinical-paka"]]], "a clinical assistant from the Staff Portal has an account of their own kind");
+eq(plan([boss], [settled[0], acc("3-20", { email: "portal-3-20@cms.invalid" })]).shut, ["id-3-20"], "…and loses it the same way");
 for (const bad of [null, {}, { org: 3, staff: [] }, { org: 3, staff: [fin] }, { staff: [boss] }, { org: 3, staff: "x" }]) assert.equal(readStaff(bad), null, "an empty or broken answer locks nobody out");
 console.log("cms-staff: all checks pass");

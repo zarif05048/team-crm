@@ -103,5 +103,14 @@ await check("a long note is kept whole; the inbox holds its start", async () => 
   eq((await pg.query("select max(length(body))::int as a from public.team_items")).rows[0].a, 200);
   eq((await pg.query("select max(length(body))::int as a from public.notes")).rows[0].a, 904);
 });
+await check("a clinical tag goes by the roster, the others to who is signed in", () => {
+  const people = [{ id: "pc", name: "Clinical", teams: ["clinical-dungun"] }, { id: "siti", name: "Siti", teams: ["clinical-dungun"], portal: "1-55" }, { id: "fin", name: "Finance", teams: ["finance"] }, { id: "me", name: "Me", teams: ["finance"] }];
+  const r = (ids, me = "me") => T.tagRoutes(ids, people, me);
+  eq(r([team("clinical-dungun")]), { clinics: ["Dungun"], sids: [], devices: [], without: ["pc"] });
+  eq(r([team("clinical-paka"), team("finance")]), { clinics: ["Paka"], sids: [], devices: ["fin"], without: ["fin"] });
+  eq(r(["siti", "pc"]), { clinics: [], sids: ["1-55"], devices: ["pc"], without: ["pc"] }, "by name");
+  eq(r(["siti"], "siti").sids, [], "never the writer");
+  eq(load([{ key: "one", branch: "Kota" }]).tagRoutes([team("clinical-dungun")], [], "me").clinics, [""], "a clinic with one branch");
+});
 console.log(`${n} checks passed.`);
 await pg.close();
