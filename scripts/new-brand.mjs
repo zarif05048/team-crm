@@ -55,6 +55,9 @@ export function setupSql(brand, crm, pushSecret) {
     .replaceAll("https://team-crm-one.vercel.app", crm)
     .replaceAll("__PUSH_NOTIFY_SECRET__", pushSecret)
     .replaceAll("clinic in ('dungun', 'paka')", `clinic in (${list(brand.clinics.map((c) => c.key))})`)
+    // each branch's clinical team, by the ids src/lib/team.ts gives them
+    .replaceAll("  ('clinical-dungun', '7ea30000-0000-4000-8000-000000000001'),\n  ('clinical-paka', '7ea30000-0000-4000-8000-000000000101'),\n",
+      brand.clinics.length < 2 ? "" : brand.clinics.map((c, i) => `  (${list([`clinical-${c.key}`])}, '7ea30000-0000-4000-8000-${(i ? `1${String(i).padStart(2, "0")}` : "1").padStart(12, "0")}'),\n`).join(""))
     .replaceAll("'all', 'whatsapp', 'dungun', 'paka', 'marketing', 'webchat'", list([...new Set(["all", "whatsapp", "marketing", "webchat", ...brand.clinics.flatMap((c) => [c.key, c.branch.toLowerCase()])])]));
   const left = out.split("\n").filter((l) => /hijraa|dungun|paka|team-crm-one|__[A-Z_]+__/i.test(l.replace(/--.*$/, "")));
   if (left.length) throw new Error(`Klinik Hijraa is still named in the database file:\n${left.slice(0, 5).join("\n")}`);

@@ -132,6 +132,8 @@ await check("the kit's database builds from nothing, for this clinic's branches,
   await pg.exec("set role authenticated");
   assert.equal((await q(`select 1 from public.marketing_worker`)).length, 0, "the bots' table is for the service key only");
   await pg.exec("reset role");
+  const rooms = (await q(`select key || ' ' || id as r from public.team_rooms where key like 'clinical-%' order by key`)).map((r) => r.r);
+  assert.deepEqual(rooms, k.brand.clinics.map((c, i) => `clinical-${c.key} 7ea30000-0000-4000-8000-000000000${i ? `1${String(i).padStart(2, "0")}` : "001"}`).sort(), "each branch's clinical team has a chat of its own");
   const open = await q(`select c.relname from pg_class c join pg_namespace s on s.oid = c.relnamespace where s.nspname = 'public' and c.relkind = 'r' and not c.relrowsecurity`);
   assert.deepEqual(open, [], "every table is locked");
   const seen = async (role) => (await q(`select c.relname from pg_class c join pg_namespace s on s.oid = c.relnamespace where s.nspname = 'public' and c.relkind = 'r' and not has_table_privilege('${role}', c.oid, 'select')`)).map((r) => r.relname);
