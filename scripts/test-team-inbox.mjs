@@ -173,5 +173,28 @@ await check("the script's list of teams is the CRM's own", async () => {
   const list = (await pg.query("select key, id from public.team_rooms where key <> 'clinical'")).rows;
   eq(list.map((r) => `${r.key} ${r.id}`).sort(), [...T.TEAMS.map((t) => `${t.key} ${t.id}`)].sort());
 });
+// 2026-12-29_team_edit.sql
+const edit = file("supabase/migrations/2026-12-29_team_edit.sql");
+await pg.exec(edit); await pg.exec(edit);
+const change = (who, id, body) => as(who, "select * from public.change_team_message($1, $2)", [id, body]);
+await check("one's own message is edited and deleted; nobody else's is, not even by BOD", async () => {
+  const [{ id }] = await say(farid, T.EVERYONE, "mesyuarat pukul 2");
+  assert.ok((await change(siti, id, "x")).error); assert.ok((await change(aina, id, null)).error); assert.ok((await change(stranger, id, "x")).error);
+  const [m] = await change(farid, id, "mesyuarat pukul 3");
+  eq([m.body, !!m.edited_at, m.deleted_at], ["mesyuarat pukul 3", true, null]);
+  assert.ok((await change(farid, id, "")).error); assert.ok((await change(farid, id, "x".repeat(2001))).error);
+  await as(aina, "select public.team_chat_read($1)", [T.EVERYONE]);
+  const [{ id: b }] = await say(farid, T.EVERYONE, "silap hantar");
+  const before = (await unread(aina)).Everyone; await change(farid, b, null);
+  eq([before, (await unread(aina)).Everyone ?? 0], [1, 0], "a deleted message is not new to anyone");
+  eq((await pg.query("select body from public.team_messages where id = $1", [b])).rows[0].body, "", "its words are gone");
+  assert.ok((await change(farid, b, "kembali")).error);
+  assert.ok((await as(farid, "update public.team_messages set body = 'x'")).error);
+});
+await check("a message shows as it was last changed, whichever copy came first", () => {
+  const m = (more) => ({ id: "1", room: "r", author_id: "a", body: "lama", created_at: "2026-12-29T01:00:00", edited_at: null, deleted_at: null, ...more });
+  const edited = m({ body: "baru", edited_at: "2026-12-29T01:05:00" });
+  eq([T.joinMessages([edited], [m()])[0].body, T.joinMessages([m()], [edited])[0].body, T.joinMessages([m()], [m({ id: "0", created_at: "2026-12-29T00:00:00" })]).map((x) => x.id)], ["baru", "baru", ["0", "1"]]);
+});
 console.log(`${n} checks passed.`);
 await pg.close();

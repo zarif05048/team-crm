@@ -15,7 +15,7 @@ export async function sendTeamMessage(room: string, body: string): Promise<{ err
   if (!user) return { error: "Not signed in." };
   if (!mayEnter(room, asPerson(user))) return { error: "Only that team can write here." };
   const { data, error } = await supabase.from("team_messages")
-    .insert({ room, author_id: user.id, body: text }).select("id, room, author_id, body, created_at").single();
+    .insert({ room, author_id: user.id, body: text }).select("*").single();
   if (error) return { error: ["42P01", "PGRST205"].includes(error.code) ? "Team chat is not switched on yet." : error.message };
   after(() => tellRoom(supabase, user.id, room, text)); // sending does not wait for the phones
   return { message: data as TeamMessage };

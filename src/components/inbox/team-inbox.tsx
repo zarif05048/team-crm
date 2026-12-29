@@ -9,7 +9,7 @@ import { Avatar } from "@/components/ui/avatar";
 import { LineBadge } from "@/components/ui/line-badge";
 import { contactName } from "@/lib/contact-phone";
 import { cn, formatTime } from "@/lib/utils";
-import { EVERYONE, idsFor, roomsFor, TEAMS, teamsSeen, unseen, viewIds, viewItems, type TeamItem, type TeamKind, type TeamMessage, type TeamPerson } from "@/lib/team";
+import { EVERYONE, idsFor, joinMessages, roomsFor, TEAMS, teamsSeen, unseen, viewIds, viewItems, type TeamItem, type TeamKind, type TeamMessage, type TeamPerson } from "@/lib/team";
 
 /* The Team column (owner, 29 Dec 2026): a person's own department's inbox —
    every department's for BOD — holding the chats it was tagged in and nobody has marked
@@ -129,7 +129,7 @@ function useChats(me: TeamPerson): ChatState {
     setUnread(Object.fromEntries((data as { room: string; n: number }[]).map((r) => [r.room, r.n])));
     return true;
   }, [rooms]);
-  const add = useCallback((m: TeamMessage) => setArrived((all) => (all.some((x) => x.id === m.id) ? all : [...all, m].slice(-200))), []);
+  const add = useCallback((m: TeamMessage) => setArrived((all) => [...all.filter((x) => x.id !== m.id), ...joinMessages(all.filter((x) => x.id === m.id), [m])].slice(-200)), []);
 
   useEffect(() => {
     const supabase = createClient();
@@ -147,8 +147,9 @@ function useChats(me: TeamPerson): ChatState {
       if (session?.access_token) await supabase.realtime.setAuth(session.access_token);
       if (cancelled || !(await count()) || cancelled) return; // listened to only where the table exists
       channel = supabase.channel("team-messages")
-        .on("postgres_changes", { event: "INSERT", schema: "public", table: "team_messages" }, ({ new: m }) => {
-          add(m as TeamMessage);
+        .on("postgres_changes", { event: "*", schema: "public", table: "team_messages" }, ({ new: m }) => {
+          if (!("id" in m)) return;
+          add(m as TeamMessage); // new, edited or deleted
           if (timer) clearTimeout(timer);
           timer = setTimeout(() => void count(), 1200); // after the open chat has marked itself read
         }).subscribe();

@@ -79,7 +79,18 @@ export function tagRoutes(ids: readonly string[], people: readonly TeamPerson[],
 /* THE TEAM CHATS (owner, 29 Dec 2026): one for each department, under its own
    id, and one for everyone. Not about a patient, so apart from the notes. */
 export const EVERYONE = id("0");
-export interface TeamMessage { id: string; room: string; author_id: string | null; body: string; created_at: string }
+export interface TeamMessage {
+  id: string; room: string; author_id: string | null; body: string; created_at: string;
+  /** both missing until 2026-12-29_team_edit.sql has been run */
+  edited_at?: string | null; deleted_at?: string | null;
+}
+/** Two lists as one, oldest first: each message once, as it was last changed. */
+export function joinMessages(a: readonly TeamMessage[], b: readonly TeamMessage[]): TeamMessage[] {
+  const changed = (m: TeamMessage) => m.deleted_at ?? m.edited_at ?? "";
+  const by = new Map<string, TeamMessage>();
+  for (const m of [...a, ...b]) { const had = by.get(m.id); if (!had || changed(m) >= changed(had)) by.set(m.id, m); }
+  return [...by.values()].sort((x, y) => x.created_at.localeCompare(y.created_at));
+}
 export const roomOf = (room: string): { id: string; label: string; team?: Team } | null => {
   if (room === EVERYONE) return { id: room, label: "Everyone" };
   const team = TEAMS.find((t) => t.id === room);
