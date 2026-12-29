@@ -19,7 +19,7 @@ const check = async (label, fn) => { await fn(); n++; console.log("PASS  " + lab
 const eq = (a, b) => assert.deepEqual(JSON.parse(JSON.stringify(a)), b);
 
 // both ways of the switch: as shipped before the bots' update, and after it
-const forward = (files) => run(read("lib/forward.ts").replace(/BOT_LINES_SEND_FILES = (true|false)/, `BOT_LINES_SEND_FILES = ${files}`), () => ({}));
+const forward = (files) => run(read("lib/forward.ts").replace(/BOT_LINES_SEND_FILES: boolean = (true|false)/, `BOT_LINES_SEND_FILES: boolean = ${files}`), () => ({}));
 const F = forward(true), OFF = forward(false);
 const msg = (body, more = {}) => ({ type: "text", body, media_url: null, ...more });
 

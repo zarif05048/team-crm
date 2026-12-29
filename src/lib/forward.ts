@@ -9,9 +9,11 @@ export const MAX_FORWARD_CHATS = 5;
 export const MAX_FORWARD_MESSAGES = 10;
 
 /** The WhatsApp bot lines can send a picture or file from the reply queue only
- *  from bot version 165 on; an older one would send its words alone. Turn this
- *  on once every line runs it (bots repo: node ship.mjs --lines). */
-export const BOT_LINES_SEND_FILES = false;
+ *  from bot version 165 on (29 Dec 2026); an older one would send its words
+ *  alone. Turn this off if the lines are ever put back to one before that.
+ *  Nothing is copied into Supabase: a picture goes by the address it already
+ *  has, a patient's own file straight from WhatsApp, as sharp as it came. */
+export const BOT_LINES_SEND_FILES: boolean = true;
 export const NO_FILES_YET = "Photos and files can't go out on the clinic's WhatsApp lines from here yet.";
 
 export type ForwardContent =
