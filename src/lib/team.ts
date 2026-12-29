@@ -68,6 +68,29 @@ export function tagRoutes(ids: readonly string[], people: readonly TeamPerson[],
   };
 }
 
+/* THE TEAM CHATS (owner, 29 Dec 2026): one for each department, under its own
+   id, and one for everyone. Not about a patient, so apart from the notes. */
+export const EVERYONE = id("0");
+export interface TeamMessage { id: string; room: string; author_id: string | null; body: string; created_at: string }
+export const roomOf = (room: string): { id: string; label: string; team?: Team } | null => {
+  if (room === EVERYONE) return { id: room, label: "Everyone" };
+  const team = TEAMS.find((t) => t.id === room);
+  return team ? { id: room, label: team.label, team } : null;
+};
+/** The rooms whose messages count as new for this person without their having written there. */
+export const roomsFor = (p: { teams?: readonly TeamKey[] | null }): string[] =>
+  [EVERYONE, ...TEAMS.filter((t) => p.teams?.includes(t.key)).map((t) => t.id)];
+/** Who a message there is for, as tagged ids (tagRoutes): the room's team, and
+ *  whoever else wrote in it lately. `writers`: their ids. */
+export function roomIds(room: string, writers: readonly string[], people: readonly TeamPerson[]): string[] {
+  const inTeam = (p: TeamPerson, t: Team) => p.teams.includes(t.key);
+  const team = roomOf(room)?.team;
+  if (team) return [team.id, ...people.filter((p) => writers.includes(p.id) && !inTeam(p, team)).map((p) => p.id)];
+  // everyone: clinical staff by the roster, so not by name as well
+  const clinical = TEAMS.filter((t) => t.clinic !== undefined);
+  return [...TEAMS.map((t) => t.id), ...people.filter((p) => !p.portal && !clinical.some((t) => inTeam(p, t))).map((p) => p.id)];
+}
+
 export interface Taggable { id: string; name: string; token: string; team: boolean }
 const tokenOf = (name: string) => name.normalize("NFC").replace(/[^\p{L}\p{N}]+/gu, "");
 /** Everyone and everything "@" can name, departments first. */

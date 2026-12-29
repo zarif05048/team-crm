@@ -3,7 +3,7 @@ import { getTeamPeople } from "@/lib/data/team";
 import { sendPushToAll } from "@/lib/push/send";
 import { contactName } from "@/lib/contact-phone";
 import { usesCms } from "@/lib/cms-staff";
-import { idsFor, taggables, tagRoutes, tagsIn } from "@/lib/team";
+import { idsFor, roomIds, roomOf, taggables, tagRoutes, tagsIn } from "@/lib/team";
 
 /**
  * Save an internal note and put the chat in the inbox of everyone it tags, with
@@ -38,15 +38,36 @@ export async function noteAndTag(
       .select("contact:contacts(name, profile_name, phone_number, wa_id)").eq("id", conversationId).maybeSingle();
     const contact = conv?.contact as unknown as Parameters<typeof contactName>[0] | undefined;
     const title = `${me.name} tagged you${contact ? ` — ${contactName(contact)}` : ""}`, body = text.slice(0, 180);
-    const duty = routes.clinics.length || routes.sids.length
-      ? await tellOnShift({ clinics: routes.clinics, sids: routes.sids, from: me.portal, chat: conversationId, title, body }) : null;
-    const devices = duty ? routes.devices : routes.without;
-    if (devices.length) await sendPushToAll({ title, body, url: `/inbox/${conversationId}`, tag: `team-${conversationId}`, kind: "staff" }, devices);
+    const duty = await tell(routes, { title, body, chat: conversationId, tag: `team-${conversationId}`, from: me.portal });
     if (duty) return { told: toldLine(duty) };
   } catch (e) {
     console.error("[tag] push:", e instanceof Error ? e.message : e); // the note is saved; the inbox has it
   }
   return {};
+}
+
+/** Tell people who are on shift through the CMS, the rest on their CRM devices. */
+async function tell(routes: ReturnType<typeof tagRoutes>, { title, body, chat, tag, from }: { title: string; body: string; chat: string; tag: string; from?: string }) {
+  const duty = routes.clinics.length || routes.sids.length
+    ? await tellOnShift({ clinics: routes.clinics, sids: routes.sids, from, chat, title, body }) : null;
+  const devices = duty ? routes.devices : routes.without;
+  if (devices.length) await sendPushToAll({ title, body, url: `/inbox/${chat}`, tag, kind: "staff" }, devices);
+  return duty;
+}
+
+/** A team chat's message, to the phones of whoever it is for (team.ts roomIds). SERVER ONLY. */
+export async function tellRoom(supabase: SupabaseClient, userId: string, room: string, text: string): Promise<void> {
+  try {
+    const week = new Date(Date.now() - 7 * 86_400_000).toISOString();
+    const [people, wrote] = await Promise.all([getTeamPeople(),
+      supabase.from("team_messages").select("author_id").eq("room", room).gt("created_at", week).order("created_at", { ascending: false }).limit(200)]);
+    const me = people.find((p) => p.id === userId);
+    const writers = (wrote.data ?? []).map((w) => w.author_id as string | null).filter((w) => w !== null);
+    await tell(tagRoutes(roomIds(room, writers, people), people, userId), {
+      title: `${me?.name ?? "A teammate"} — ${roomOf(room)?.label} chat`, body: text.slice(0, 180), chat: room, tag: `room-${room}`, from: me?.portal });
+  } catch (e) {
+    console.error("[team chat] push:", e instanceof Error ? e.message : e); // the message is saved
+  }
 }
 
 type Duty = { people: number; reached: number };

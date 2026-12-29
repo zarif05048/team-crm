@@ -1,5 +1,5 @@
 // The Team column and tagging (owner, 29 Dec 2026), offline: src/lib/team.ts,
-// and 2026-12-29_team_inbox.sql on a throwaway database — nothing is sent.
+// and 2026-12-29_team_inbox.sql + _team_chat.sql on a throwaway database — nothing is sent.
 // Run: node scripts/test-team-inbox.mjs
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -111,6 +111,44 @@ await check("a clinical tag goes by the roster, the others to who is signed in",
   eq(r(["siti", "pc"]), { clinics: [], sids: ["1-55"], devices: ["pc"], without: ["pc"] }, "by name");
   eq(r(["siti"], "siti").sids, [], "never the writer");
   eq(load([{ key: "one", branch: "Kota" }]).tagRoutes([team("clinical-dungun")], [], "me").clinics, [""], "a clinic with one branch");
+});
+// THE TEAM CHATS (2026-12-29_team_chat.sql)
+const chatSql = file("supabase/migrations/2026-12-29_team_chat.sql");
+await pg.exec(chatSql); await pg.exec(chatSql);
+const say = (who, room, body, as_ = who) => as(who, "insert into public.team_messages (room, author_id, body) values ($1, $2, $3) returning id", [room, as_, body]);
+const unread = async (who) => Object.fromEntries((await as(who, "select * from public.team_chat_unread($1)", [T.roomsFor(by(who))])).map((r) => [T.roomOf(r.room).label, r.n]));
+await check("a team's chat is new for that team, the Everyone chat for all, never one's own words", async () => {
+  await say(aina, team("finance"), "bila gaji masuk?"); await say(farid, T.EVERYONE, "esok cuti umum"); await say(farid, T.EVERYONE, "klinik buka seperti biasa");
+  eq([await unread(farid), await unread(siti), await unread(aina)], [{ Finance: 1 }, { Finance: 1, Everyone: 2 }, { Everyone: 2 }]);
+});
+await check("reading a chat clears it for that person; a new message counts again", async () => {
+  await as(siti, "select public.team_chat_read($1)", [T.EVERYONE]);
+  eq([await unread(siti), await unread(aina)], [{ Finance: 1 }, { Everyone: 2 }]);
+  await say(aina, T.EVERYONE, "ok");
+  eq(await unread(siti), { Finance: 1, Everyone: 1 });
+});
+await check("someone who asked in another team's chat sees the answer as new", async () => {
+  await say(farid, team("finance"), "hari Jumaat");
+  eq((await unread(aina)).Finance, 1);
+});
+await check("nobody writes as another, edits, deletes, reads another's marks, or invents a room", async () => {
+  assert.ok((await say(siti, T.EVERYONE, "x", farid)).error);
+  assert.ok((await as(farid, "update public.team_messages set body = 'x'")).error);
+  assert.ok((await as(farid, "delete from public.team_messages")).error);
+  assert.ok((await say(farid, "11111111-0000-4000-8000-000000000000", "x")).error);
+  assert.ok((await say(farid, T.EVERYONE, "")).error);
+  eq(await as(farid, "select profile_id from public.team_reads where profile_id <> $1", [farid]), []);
+});
+await check("a stranger reads and writes nothing in the chats", async () => {
+  eq([await as(stranger, "select * from public.team_messages"), await as(stranger, "select * from public.team_chat_unread($1)", [[T.EVERYONE]])], [[], []]);
+  assert.ok((await say(stranger, T.EVERYONE, "hi")).error);
+});
+await check("whose phone a message reaches: clinical by the roster, the rest by who is signed in", () => {
+  const all = [{ id: "pc", name: "Clinical", teams: ["clinical-dungun"] }, { id: "siti", name: "Siti", teams: ["clinical-dungun"], portal: "1-55" }, { id: "fin", name: "Finance", teams: ["finance"] }, { id: "boss", name: "Boss", teams: [] }];
+  const r = (room, writers, me) => T.tagRoutes(T.roomIds(room, writers, all), all, me);
+  eq(r(T.EVERYONE, ["siti"], "boss"), { clinics: ["Dungun", "Paka"], sids: [], devices: ["fin"], without: ["pc", "fin"] });
+  eq(r(team("clinical-dungun"), ["siti", "pc", "fin"], "boss"), { clinics: ["Dungun"], sids: [], devices: ["fin"], without: ["pc", "fin"] });
+  eq(r(team("finance"), ["siti", "boss"], "fin"), { clinics: [], sids: ["1-55"], devices: ["boss"], without: ["boss"] });
 });
 console.log(`${n} checks passed.`);
 await pg.close();

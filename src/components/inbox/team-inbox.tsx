@@ -2,14 +2,14 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { AtSign, Banknote, Boxes, Check, Handshake, IdCard, Inbox, Megaphone, Stethoscope } from "lucide-react";
+import { usePathname, useRouter } from "next/navigation";
+import { AtSign, Banknote, Boxes, Check, Handshake, IdCard, Inbox, Megaphone, MessagesSquare, Stethoscope, UsersRound } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { Avatar } from "@/components/ui/avatar";
 import { LineBadge } from "@/components/ui/line-badge";
 import { contactName } from "@/lib/contact-phone";
 import { cn, formatTime } from "@/lib/utils";
-import { idsFor, TEAMS, unseen, viewIds, viewItems, type TeamItem, type TeamKind, type TeamPerson } from "@/lib/team";
+import { EVERYONE, idsFor, roomsFor, TEAMS, unseen, viewIds, viewItems, type TeamItem, type TeamKind, type TeamMessage, type TeamPerson } from "@/lib/team";
 
 /* The Team column (owner, 29 Dec 2026): each department's inbox, and each
    person's own, holding the chats they were tagged in and nobody has marked
@@ -27,6 +27,18 @@ interface TeamState {
   finish: (conversationId: string, ids: string[]) => Promise<void>;
   seen: (conversationId: string) => void;
   reload: () => void;
+  chat: ChatState;
+}
+/** The team chats: how many are unread in each, and what came in since the page
+ *  opened. The messages themselves are read by the chat that is open (team-chat.tsx). */
+interface ChatState {
+  ready: boolean;
+  unread: Record<string, number>;
+  arrived: TeamMessage[];
+  /** goes up each time the counts are read afresh after being away */
+  reads: number;
+  markRead: (room: string) => void;
+  add: (m: TeamMessage) => void;
 }
 const TeamContext = createContext<TeamState | null>(null);
 export const useTeam = () => useContext(TeamContext);
@@ -77,6 +89,8 @@ export function TeamProvider({ me, people, children }: { me: TeamPerson; people:
     };
   }, [load]);
 
+  const chat = useChats(me);
+
   const finish = useCallback(async (conversationId: string, ids: string[]) => {
     const mine = (i: TeamItem) => i.conversation_id === conversationId && ids.includes(i.to_id);
     setItems((all) => all.filter((i) => !mine(i)));
@@ -97,9 +111,61 @@ export function TeamProvider({ me, people, children }: { me: TeamPerson; people:
 
   const value = useMemo<TeamState>(() => {
     const names = new Map<string, string>([...TEAMS.map((t) => [t.id, t.label] as const), ...people.map((p) => [p.id, p.name] as const)]);
-    return { items, ready, me, nameOf: (id) => (id && names.get(id)) || "Someone", finish, seen, reload: load };
-  }, [items, ready, me, people, finish, seen, load]);
+    return { items, ready, me, nameOf: (id) => (id && names.get(id)) || "Someone", finish, seen, reload: load, chat };
+  }, [items, ready, me, people, finish, seen, load, chat]);
   return <TeamContext.Provider value={value}>{children}</TeamContext.Provider>;
+}
+
+function useChats(me: TeamPerson): ChatState {
+  const [ready, setReady] = useState(true);
+  const [unread, setUnread] = useState<Record<string, number>>({});
+  const [arrived, setArrived] = useState<TeamMessage[]>([]);
+  const [reads, setReads] = useState(0);
+  const rooms = roomsFor(me).join(); // the list is new on every render, its words are not
+
+  const count = useCallback(async () => {
+    const { data, error } = await createClient().rpc("team_chat_unread", { p_rooms: rooms.split(",") });
+    if (error) { if (error.code === "PGRST202") setReady(false); return false; } // the script has not been run
+    setUnread(Object.fromEntries((data as { room: string; n: number }[]).map((r) => [r.room, r.n])));
+    return true;
+  }, [rooms]);
+  const add = useCallback((m: TeamMessage) => setArrived((all) => (all.some((x) => x.id === m.id) ? all : [...all, m].slice(-200))), []);
+
+  useEffect(() => {
+    const supabase = createClient();
+    let channel: ReturnType<typeof supabase.channel> | null = null;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let cancelled = false, away = 0;
+    const onVisible = () => {
+      if (document.visibilityState === "hidden") { away = Date.now(); return; }
+      // a phone drops the live connection while it is away
+      if (channel && Date.now() - away > 60_000) { void count(); setReads((n) => n + 1); }
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    (async () => {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (session?.access_token) await supabase.realtime.setAuth(session.access_token);
+      if (cancelled || !(await count()) || cancelled) return; // listened to only where the table exists
+      channel = supabase.channel("team-messages")
+        .on("postgres_changes", { event: "INSERT", schema: "public", table: "team_messages" }, ({ new: m }) => {
+          add(m as TeamMessage);
+          if (timer) clearTimeout(timer);
+          timer = setTimeout(() => void count(), 1200); // after the open chat has marked itself read
+        }).subscribe();
+    })();
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+      if (channel) supabase.removeChannel(channel);
+    };
+  }, [count, add]);
+
+  const markRead = useCallback((room: string) => {
+    setUnread((all) => (all[room] ? { ...all, [room]: 0 } : all));
+    void createClient().rpc("team_chat_read", { p_room: room }).then(({ error }) => { if (error) console.error("[team chat] read:", error.message); });
+  }, []);
+  return useMemo(() => ({ ready, unread, arrived, reads, markRead, add }), [ready, unread, arrived, reads, markRead, add]);
 }
 
 const ICON: Record<TeamKind, typeof Inbox> = { clinical: Stethoscope, panel: Handshake, hr: IdCard, finance: Banknote, stock: Boxes, marketing: Megaphone };
@@ -111,28 +177,34 @@ export function TeamNav({ view, onView, people, row = false }: {
   view: TeamView; onView: (v: TeamView) => void; people: TeamPerson[]; row?: boolean;
 }) {
   const team = useTeam();
+  const router = useRouter();
+  const pathname = usePathname();
   if (!team) return null;
-  const { items, me } = team;
+  const { items, me, chat } = team;
   const choices = [
     { key: "all", label: "All chats", icon: Inbox, n: 0, fresh: false },
     { key: "mine", label: "Tagged me", icon: AtSign },
+    { key: EVERYONE, label: "Everyone", icon: UsersRound },
     ...TEAMS.map((t) => ({ key: t.id, label: t.label, icon: ICON[t.kind] })),
   ].map((c) => {
     if (c.key === "all") return { ...c, n: 0, fresh: false };
     const ids = viewIds(c.key, me, people);
     const own = c.key === "mine" || me.teams.some((k) => TEAMS.find((t) => t.key === k)?.id === c.key);
-    return { ...c, n: viewItems(items, ids).length, fresh: own && unseen(items, ids, me.id) > 0 };
+    const said = chat.unread[c.key] ?? 0; // in the team's own chat
+    return { ...c, n: viewItems(items, ids).length + said, fresh: said > 0 || (own && unseen(items, ids, me.id) > 0) };
   });
+  const isOn = (key: string) => (key === EVERYONE ? pathname === `/inbox/${key}` : view === key);
   return (
     <nav aria-label="Team inboxes" className={row
       ? "flex shrink-0 gap-1.5 overflow-x-auto border-b border-slate-200 px-3 py-2 lg:hidden"
       : "flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto p-2"}>
       {choices.map(({ key, label, icon: Icon, n, fresh }) => (
-        <button key={key} type="button" onClick={() => onView(key)} aria-pressed={view === key}
+        // Everyone is a chat and nothing else, so it opens at once
+        <button key={key} type="button" onClick={() => (key === EVERYONE ? router.push(`/inbox/${key}`) : onView(key))} aria-pressed={isOn(key)}
           className={cn("flex shrink-0 items-center gap-2 text-sm font-medium transition-colors",
             row ? "h-10 rounded-full border px-3" : "w-full rounded-lg px-2.5 py-2 text-left",
             n > 0 && "font-bold",
-            view === key ? "border-brand-200 bg-brand-100 text-primary" : "border-slate-200 text-slate-600 hover:bg-slate-100")}>
+            isOn(key) ? "border-brand-200 bg-brand-100 text-primary" : "border-slate-200 text-slate-600 hover:bg-slate-100")}>
           <Icon className="h-4 w-4 shrink-0" />
           <span className="min-w-0 flex-1 truncate">{label}</span>
           {n > 0 && (
@@ -151,11 +223,23 @@ export function TeamList({ view, people }: { view: TeamView; people: TeamPerson[
   const team = useTeam();
   if (!team) return null;
   if (!team.ready) return <Empty title="Not switched on yet" text="An admin runs 2026-12-29_team_inbox.sql once in Supabase → SQL Editor." />;
+  const said = team.chat.unread[view] ?? 0;
+  const chatRow = view !== "mine" && (
+    <Link href={`/inbox/${view}`} className={cn("flex items-center gap-3 border-b border-slate-200 px-4 py-3", pathname === `/inbox/${view}` ? "bg-brand-50" : "hover:bg-slate-50")}>
+      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand-100 text-primary"><MessagesSquare className="h-5 w-5" /></span>
+      <span className="min-w-0 flex-1">
+        <span className={cn("block truncate text-sm text-slate-900", said ? "font-bold" : "font-medium")}>{viewLabel(view)} chat</span>
+        <span className="block truncate text-xs text-slate-500">Not about a patient</span>
+      </span>
+      {said > 0 && <span className="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-[#ef4444] px-1.5 text-[11px] font-bold text-white">{said > 99 ? "99+" : said}</span>}
+    </Link>
+  );
   const ids = viewIds(view, team.me, people);
   const rows = viewItems(team.items, ids);
-  if (!rows.length) return <Empty title="Nothing waiting"
-    text={view === "mine" ? "Chats where a colleague tags you, or your team, appear here." : `Write @${viewLabel(view).replace(/\s/g, "")} in a chat's note and it appears here.`} />;
+  if (!rows.length) return <>{chatRow}<Empty title="Nothing waiting"
+    text={view === "mine" ? "Chats where a colleague tags you, or your team, appear here." : `Write @${viewLabel(view).replace(/\s/g, "")} in a patient's chat note and it appears here.`} /></>;
   return (
+    <>{chatRow}
     <ul className="divide-y divide-slate-100">
       {rows.map((i) => {
         const name = i.conversation?.contact ? contactName(i.conversation.contact as Parameters<typeof contactName>[0]) : "Chat";
@@ -179,7 +263,7 @@ export function TeamList({ view, people }: { view: TeamView; people: TeamPerson[
           </li>
         );
       })}
-    </ul>
+    </ul></>
   );
 }
 

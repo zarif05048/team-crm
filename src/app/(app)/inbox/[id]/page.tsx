@@ -21,7 +21,8 @@ import {
 } from "@/lib/data/conversations";
 import { getNotes } from "@/lib/data/notes";
 import { getTeamMembers } from "@/lib/data/team";
-import { TEAMS } from "@/lib/team";
+import { roomOf, TEAMS } from "@/lib/team";
+import { TeamChat } from "@/components/inbox/team-chat";
 import { TeamBar } from "@/components/inbox/team-inbox";
 import { getCannedReplies } from "@/lib/data/canned";
 import { getWhatsappNumbers } from "@/lib/data/numbers";
@@ -39,6 +40,7 @@ export default async function ThreadPage({
   searchParams: Promise<{ q?: string }>;
 }) {
   const [{ id }, { q }] = await Promise.all([params, searchParams]);
+  if (roomOf(id)) return <TeamChat key={id} room={id} />; // a team's own chat, not a patient's
   // Opened from a message hit in the inbox search: the match can be much older
   // than the usual 300-message window, so load deeper for this one render.
   const searchQuery = (q ?? "").slice(0, 100);
