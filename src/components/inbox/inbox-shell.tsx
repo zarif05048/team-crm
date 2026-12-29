@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { Search, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ConversationList } from "@/components/inbox/conversation-list";
@@ -13,7 +13,7 @@ import { ResizableSplit } from "@/components/resizable-split";
 import { TeamList, TeamNav, TeamProvider, viewLabel, type TeamView } from "@/components/inbox/team-inbox";
 import { INBOX_MIN, TEAM_MIN, THREAD_MIN, RESIZE_HANDLE_WIDTH } from "@/lib/panel-size";
 import { NotifyBar } from "@/components/notifications/notify-bar";
-import type { TeamPerson } from "@/lib/team";
+import { EVERYONE, roomOf, type TeamPerson } from "@/lib/team";
 import { BRAND } from "@/lib/brand";
 import type { ConversationListRow } from "@/lib/data/conversations";
 
@@ -59,7 +59,19 @@ export function InboxShell({
   const threadOpen = pathname !== "/inbox" && pathname.startsWith("/inbox/");
 
   // the ordinary inbox, or whose tagged chats the list shows (team-inbox.tsx)
-  const [view, setView] = useState<TeamView>("all");
+  const [chosen, setChosen] = useState<TeamView>("all");
+  // An open team chat decides what is lit and listed beside it, however it was
+  // opened (a pop-up too). Everyone's has no list, so it takes the whole width.
+  const router = useRouter();
+  const room = roomOf(pathname.slice("/inbox/".length));
+  const everyone = room?.id === EVERYONE;
+  const view = room && !everyone ? room.id : chosen;
+  const lit = everyone ? EVERYONE : view;
+  const setView = (v: TeamView) => {
+    setChosen(v === EVERYONE ? "all" : v);
+    if (v === EVERYONE) router.push(`/inbox/${EVERYONE}`);
+    else if (room) router.push("/inbox"); // leave that chat, or it would stand beside another list
+  };
 
   // "all", one of the six choices ("g:wa-dungun"…), or another line's whatsapp_number.id.
   const [line, setLine] = useState<string>("all");
@@ -129,9 +141,9 @@ export function InboxShell({
         <header className="flex h-14 shrink-0 items-center border-b border-slate-200 px-4">
           <h2 className="text-base font-semibold text-slate-900">Team</h2>
         </header>
-        <TeamNav view={view} onView={setView} people={people} />
+        <TeamNav view={lit} onView={setView} people={people} />
       </>}>
-    <ResizableSplit id="inbox" label="Resize inbox and conversation" defaultWidth={384}
+    <ResizableSplit id="inbox" label="Resize inbox and conversation" defaultWidth={384} alone={everyone}
       minWidth={INBOX_MIN} maxWidth={720} minRemaining={THREAD_MIN}
       className="w-full"
       leftClassName={cn("w-full flex-col border-r border-slate-200 bg-surface", threadOpen ? "hidden lg:flex" : "flex")}
@@ -144,7 +156,7 @@ export function InboxShell({
           </span>}
         </header>
         {!me.portal && <NotifyBar />}
-        <TeamNav view={view} onView={setView} people={people} row />
+        <TeamNav view={lit} onView={setView} people={people} row />
 
         {view !== "all" ? (
           <div className="flex-1 overflow-y-auto pb-[env(safe-area-inset-bottom)]">

@@ -6,7 +6,7 @@ import { clampPanelWidth, panelBounds, savedPanelWidth } from "@/lib/panel-size"
 
 export function ResizableSplit({
   id, label, defaultWidth, minWidth, maxWidth, minRemaining, left, children,
-  className, leftClassName, rightClassName,
+  className, leftClassName, rightClassName, alone = false,
 }: {
   id: string;
   label: string;
@@ -19,6 +19,8 @@ export function ResizableSplit({
   className?: string;
   leftClassName?: string;
   rightClassName?: string;
+  /** only the right side, across the whole width */
+  alone?: boolean;
 }) {
   const root = useRef<HTMLDivElement>(null);
   const separator = useRef<HTMLDivElement>(null);
@@ -95,12 +97,12 @@ export function ResizableSplit({
   return (
     <div ref={root} className={cn("resizable-split flex h-full min-h-0 min-w-0", className)}
       style={{ "--pane-width": `${width}px` } as CSSProperties}>
-      <div id={leftId} className={cn("resizable-pane min-h-0 min-w-0 shrink-0", leftClassName)}>{left}</div>
+      <div id={leftId} className={cn("resizable-pane min-h-0 min-w-0 shrink-0", alone ? "hidden" : leftClassName)}>{left}</div>
       <div ref={separator} role="separator" aria-orientation="vertical" aria-label={label}
         aria-controls={leftId} aria-valuemin={bounds.min} aria-valuemax={bounds.max} aria-valuenow={width}
         aria-valuetext={`${width} pixels`} tabIndex={0}
         title="Drag to resize · Double-click to reset · Arrow keys to adjust"
-        className={cn("panel-resizer relative hidden shrink-0 items-center justify-center lg:flex", dragging && "is-dragging")}
+        className={cn("panel-resizer relative hidden shrink-0 items-center justify-center", !alone && "lg:flex", dragging && "is-dragging")}
         onPointerDown={startDrag}
         onPointerMove={event => {
           const active = drag.current;

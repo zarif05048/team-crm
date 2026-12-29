@@ -6,7 +6,7 @@ import { ChevronLeft, MessagesSquare, SendHorizontal } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { sendTeamMessage } from "@/app/(app)/inbox/team-chat-actions";
 import { useTeam } from "@/components/inbox/team-inbox";
-import { roomOf, type TeamMessage } from "@/lib/team";
+import { EVERYONE, roomOf, type TeamMessage } from "@/lib/team";
 import { cn } from "@/lib/utils";
 
 const PAGE = 50;
@@ -91,8 +91,8 @@ export function TeamChat({ room }: { room: string }) {
           </button>
         )}
         {!team.chat.ready ? <p className="py-10 text-center text-sm text-slate-500">Not switched on yet. An admin runs 2026-12-29_team_chat.sql once in Supabase → SQL Editor.</p>
-          : old && !messages.length && !error && <p className="py-10 text-center text-sm text-slate-500">No messages yet. Write the first one.</p>}
-        <ul>
+          : old && !messages.length && !error && <p className="py-10 text-center text-sm text-slate-500">No messages yet. {room === EVERYONE ? "Every staff member with the CRM sees what you write here." : `Write to ${label} here. For a patient, tag them in that patient's note instead.`}</p>}
+        <ul className="mx-auto max-w-3xl">
           {messages.map((m, i) => {
             const prev = messages[i - 1], day = dayFmt.format(new Date(m.created_at));
             const newDay = !prev || dayFmt.format(new Date(prev.created_at)) !== day;
@@ -117,7 +117,7 @@ export function TeamChat({ room }: { room: string }) {
 
       <div className="shrink-0 border-t border-slate-200 bg-surface p-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))]">
         {error && <p role="alert" className="mb-2 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-600">{error}</p>}
-        <div className="flex items-end gap-2">
+        <div className="mx-auto flex max-w-3xl items-end gap-2">
           <textarea value={text} onChange={(e) => setText(e.target.value)} rows={1} maxLength={2000} disabled={!team.chat.ready}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }}
             placeholder="Message…" aria-label={`Message ${label}`}

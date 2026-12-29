@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { AtSign, Banknote, Boxes, Check, Handshake, IdCard, Inbox, Megaphone, MessagesSquare, Stethoscope, UsersRound } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { Avatar } from "@/components/ui/avatar";
@@ -177,14 +177,12 @@ export function TeamNav({ view, onView, people, row = false }: {
   view: TeamView; onView: (v: TeamView) => void; people: TeamPerson[]; row?: boolean;
 }) {
   const team = useTeam();
-  const router = useRouter();
-  const pathname = usePathname();
   if (!team) return null;
   const { items, me, chat } = team;
   const choices = [
     { key: "all", label: "All chats", icon: Inbox, n: 0, fresh: false },
     { key: "mine", label: "Tagged me", icon: AtSign },
-    { key: EVERYONE, label: "Everyone", icon: UsersRound },
+    { key: EVERYONE, label: "Everyone chat", icon: UsersRound },
     ...TEAMS.map((t) => ({ key: t.id, label: t.label, icon: ICON[t.kind] })),
   ].map((c) => {
     if (c.key === "all") return { ...c, n: 0, fresh: false };
@@ -193,18 +191,16 @@ export function TeamNav({ view, onView, people, row = false }: {
     const said = chat.unread[c.key] ?? 0; // in the team's own chat
     return { ...c, n: viewItems(items, ids).length + said, fresh: said > 0 || (own && unseen(items, ids, me.id) > 0) };
   });
-  const isOn = (key: string) => (key === EVERYONE ? pathname === `/inbox/${key}` : view === key);
   return (
     <nav aria-label="Team inboxes" className={row
       ? "flex shrink-0 gap-1.5 overflow-x-auto border-b border-slate-200 px-3 py-2 lg:hidden"
       : "flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto p-2"}>
       {choices.map(({ key, label, icon: Icon, n, fresh }) => (
-        // Everyone is a chat and nothing else, so it opens at once
-        <button key={key} type="button" onClick={() => (key === EVERYONE ? router.push(`/inbox/${key}`) : onView(key))} aria-pressed={isOn(key)}
+        <button key={key} type="button" onClick={() => onView(key)} aria-pressed={view === key}
           className={cn("flex shrink-0 items-center gap-2 text-sm font-medium transition-colors",
             row ? "h-10 rounded-full border px-3" : "w-full rounded-lg px-2.5 py-2 text-left",
             n > 0 && "font-bold",
-            isOn(key) ? "border-brand-200 bg-brand-100 text-primary" : "border-slate-200 text-slate-600 hover:bg-slate-100")}>
+            view === key ? "border-brand-200 bg-brand-100 text-primary" : "border-slate-200 text-slate-600 hover:bg-slate-100")}>
           <Icon className="h-4 w-4 shrink-0" />
           <span className="min-w-0 flex-1 truncate">{label}</span>
           {n > 0 && (
