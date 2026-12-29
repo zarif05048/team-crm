@@ -1,8 +1,8 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useCallback, useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { UserPlus, Trash2, Users } from "lucide-react";
+import { RefreshCw, UserPlus, Trash2, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Avatar } from "@/components/ui/avatar";
@@ -11,6 +11,7 @@ import {
   updateMemberRole,
   removeMember,
   setMemberTeams,
+  syncTeam,
 } from "@/app/(app)/settings/actions";
 import { isCmsAccount } from "@/lib/cms-account";
 import { TEAMS, type TeamKey } from "@/lib/team";
@@ -21,9 +22,12 @@ type Member = Pick<Profile, "id" | "full_name" | "email" | "role" | "teams">;
 export function TeamManager({
   members,
   currentUserId,
+  cms,
 }: {
   members: Member[];
   currentUserId: string;
+  /** the clinic CMS decides who is here (lib/cms-staff.ts) */
+  cms: boolean;
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -37,6 +41,20 @@ export function TeamManager({
   const [error, setError] = useState<string | null>(null);
 
   const refresh = () => router.refresh();
+
+  // the CMS's list, read again each time this page opens; `fixed`: whose team it decides
+  const [fixed, setFixed] = useState<string[] | null>(null);
+  const [syncing, setSyncing] = useState(cms);
+  const sync = useCallback(async () => {
+    const res = await syncTeam();
+    setSyncing(false);
+    if (!res.ok) { setError(res.error); return; }
+    setError(null);
+    setFixed(res.fixed);
+    if (res.changed) router.refresh();
+  }, [router]);
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- set only once the CMS has answered
+  useEffect(() => { if (cms) void sync(); }, [cms, sync]);
 
   const add = () => {
     setError(null);
@@ -92,10 +110,22 @@ export function TeamManager({
             {members.length}
           </span>
         </div>
-        <Button size="sm" onClick={() => setShowAdd((s) => !s)}>
-          <UserPlus className="h-4 w-4" /> Add member
-        </Button>
+        {cms ? (
+          <Button size="sm" variant="secondary" className="shrink-0 whitespace-nowrap" disabled={syncing} onClick={() => { setSyncing(true); void sync(); }}>
+            <RefreshCw className={syncing ? "h-4 w-4 animate-spin" : "h-4 w-4"} /> {syncing ? "Updating…" : "Update from CMS"}
+          </Button>
+        ) : (
+          <Button size="sm" onClick={() => setShowAdd((s) => !s)}>
+            <UserPlus className="h-4 w-4" /> Add member
+          </Button>
+        )}
       </header>
+      {cms && (
+        <p className="border-b border-slate-100 bg-slate-50 px-4 py-2.5 text-xs text-slate-500">
+          The team is your clinic&apos;s own CMS accounts. Add, rename or remove people there: HR → Users &amp; Access, where
+          &ldquo;Op · Marketing CRM&rdquo; says which roles come in.
+        </p>
+      )}
 
       {error && (
         <p className="mx-4 mt-3 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-600">
@@ -157,7 +187,7 @@ export function TeamManager({
                   )}
                 </p>
                 <p className="truncate text-xs text-slate-400">
-                  {viaCms ? "Signs in from the clinic CMS" : m.email}
+                  {viaCms ? "CMS login" : cms ? `Old CRM email, not from the CMS · ${m.email}` : m.email}
                 </p>
               </div>
               <select
@@ -170,7 +200,7 @@ export function TeamManager({
                 <option value="agent">Agent</option>
                 <option value="admin">Admin</option>
               </select>
-              {!isSelf && (
+              {!isSelf && !(cms && viaCms) && (
                 <button
                   type="button"
                   onClick={() => remove(m.id, m.full_name ?? m.email ?? "member")}
@@ -184,8 +214,10 @@ export function TeamManager({
               <div role="group" aria-label={`Teams of ${m.full_name ?? m.email}`} className="flex basis-full flex-wrap gap-1.5 sm:pl-12">
                 {TEAMS.map((t) => {
                   const on = !!m.teams?.includes(t.key);
+                  const byCms = cms && viaCms && (!fixed || fixed.includes(m.email ?? ""));
+                  if (byCms && !on) return null;
                   return (
-                    <button key={t.key} type="button" aria-pressed={on} disabled={pending} onClick={() => toggleTeam(m, t.key)}
+                    <button key={t.key} type="button" aria-pressed={on} onClick={() => toggleTeam(m, t.key)} disabled={pending || byCms} title={byCms ? "Set by their role in the CMS" : undefined}
                       className={on
                         ? "min-h-8 rounded-full bg-brand-600 px-3 text-xs font-semibold text-white disabled:opacity-60"
                         : "min-h-8 rounded-full border border-slate-200 px-3 text-xs font-medium text-slate-600 hover:bg-slate-100 disabled:opacity-60"}>

@@ -136,9 +136,8 @@ export function TeamNav({ view, onView, people, row = false }: {
           <Icon className="h-4 w-4 shrink-0" />
           <span className="min-w-0 flex-1 truncate">{label}</span>
           {n > 0 && (
-            // glaring on purpose (owner, 29 Dec 2026): red until Done, and beating while it is new to this person
-            <span title={fresh ? "New for you" : "Waiting"} className={cn("inline-flex h-6 min-w-6 shrink-0 items-center justify-center rounded-full bg-[#e60012] px-1.5 text-xs font-extrabold text-white shadow-[0_0_0_3px_rgba(230,0,18,0.25)]",
-              fresh && "motion-safe:animate-pulse")}>{n > 99 ? "99+" : n}</span>
+            // red until Done (owner, 29 Dec 2026: noticeable, but an ordinary red)
+            <span title={fresh ? "New for you" : "Waiting"} className="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-[#ef4444] px-1.5 text-[11px] font-bold text-white">{n > 99 ? "99+" : n}</span>
           )}
         </button>
       ))}

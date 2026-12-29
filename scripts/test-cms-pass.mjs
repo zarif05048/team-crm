@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 process.env.CMS_REMINDER_TOKEN = "brand.SIHAT.1.abc";
 const { readCmsPass, dayPass, dayPassOk } = await import("../src/lib/cms-pass.ts");
-const { cmsEmail, isCmsAccount } = await import("../src/lib/cms-account.ts");
+const { cmsEmail, guestEmail, isCmsAccount, isGuest } = await import("../src/lib/cms-account.ts");
 const h = (k, t) => crypto.createHmac("sha256", k).update(t).digest("hex");
 const now = Math.floor(Date.now() / 1000);
 // exactly as klinik-hijraa-cms server/src/crm.js crmPass writes it
@@ -12,7 +12,7 @@ const write = (over = {}, key = process.env.CMS_REMINDER_TOKEN) => {
   const body = Buffer.from(JSON.stringify({ brand: "SIHAT", sid: "34-7", name: "AINA", role: "admin", exp: now + 60, ...over })).toString("base64url");
   return `${body}.${h(h(key, "crm-pass-v1"), body)}`;
 };
-assert.deepEqual(readCmsPass(write({ dept: "FINANCE", branch: "Paka" })), { brand: "SIHAT", sid: "34-7", name: "AINA", role: "admin", dept: "FINANCE", branch: "Paka" });
+assert.deepEqual(readCmsPass(write({ dept: "FINANCE", branch: "Paka" })), { brand: "SIHAT", sid: "34-7", name: "AINA", role: "admin", dept: "FINANCE", guest: false, branch: "Paka" });
 assert.equal(readCmsPass(write()).dept, "", "a pass from an older CMS still opens the door");
 assert.equal(readCmsPass(write({ role: "owner" })).role, "agent", "any other role is an agent");
 for (const bad of [write({ exp: now - 1 }), write({}, "brand.WARIS.1.abc"), write({ sid: "x" }), write() + ".x", write().replace(/.$/, (c) => (c === "0" ? "1" : "0")), "", null, "a.b"]) {
@@ -27,4 +27,5 @@ delete process.env.CMS_REMINDER_TOKEN;
 assert.equal(readCmsPass(write({}, "")), null, "no key set: nobody comes in this way");
 assert.equal(dayPassOk(dayPass("u"), "u"), false);
 assert.deepEqual([isCmsAccount(cmsEmail("34-7")), isCmsAccount("aina@clinic.com"), isCmsAccount(null)], [true, false, false]);
+assert.deepEqual([isGuest(guestEmail("1-1")), isCmsAccount(guestEmail("1-1")), isGuest(cmsEmail("1-1"))], [true, false, false], "a visitor is not staff");
 console.log("cms-pass: all checks pass");

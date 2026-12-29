@@ -3,6 +3,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { CACHE_TAGS, invalidateLookupCache } from "@/lib/data/cache";
+import { syncCmsStaff, type StaffSync } from "@/lib/cms-staff";
 import { cleanTeams, type TeamKey } from "@/lib/team";
 import type { Role } from "@/lib/types";
 
@@ -75,6 +76,13 @@ export async function updateMemberRole(
   if (error) return { ok: false, error: error.message };
   invalidateLookupCache(CACHE_TAGS.team);
   return { ok: true };
+}
+
+/** Settings → Team members: bring the list up to date with the clinic CMS. */
+export async function syncTeam(): Promise<StaffSync> {
+  const auth = await requireAdmin();
+  if ("error" in auth) return { ok: false, error: auth.error };
+  return syncCmsStaff();
 }
 
 /** The departments someone works in: tags for those reach them too (lib/team.ts). */

@@ -1,10 +1,11 @@
-import { NextResponse, type NextRequest } from "next/server";
+import { after, NextResponse, type NextRequest } from "next/server";
 import { cookies } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { CACHE_TAGS, invalidateLookupCache } from "@/lib/data/cache";
 import { teamsOfCmsRole } from "@/lib/team";
-import { cmsEmail } from "@/lib/cms-account";
+import { syncCmsStaff } from "@/lib/cms-staff";
+import { cmsEmail, guestEmail } from "@/lib/cms-account";
 import { DAY_COOKIE, DAY_SECONDS, dayPass, readCmsPass } from "@/lib/cms-pass";
 
 /**
@@ -26,7 +27,7 @@ export async function GET(request: NextRequest) {
 
   const supabase = await createClient();
   const admin = createAdminClient();
-  const email = cmsEmail(pass.sid);
+  const email = pass.guest ? guestEmail(pass.sid) : cmsEmail(pass.sid);
   const { error: makeError } = await admin.auth.admin.createUser({
     email,
     email_confirm: true,
@@ -55,9 +56,9 @@ export async function GET(request: NextRequest) {
   }
   // a column newer databases have; ignored where it is missing
   await admin.from("profiles").update({ approved: true }).eq("id", link.user.id);
-  // their department, until an admin sets it in Settings (same: the column may be missing)
+  // their department (same: the column may be missing)
   const teams = teamsOfCmsRole(pass.dept, pass.branch);
-  if (teams.length) await admin.from("profiles").update({ teams }).eq("id", link.user.id).is("teams", null);
+  if (teams.length) await admin.from("profiles").update({ teams }).eq("id", link.user.id);
   invalidateLookupCache(CACHE_TAGS.team);
 
   const { error: signInError } = await supabase.auth.verifyOtp({
@@ -75,5 +76,7 @@ export async function GET(request: NextRequest) {
     path: "/",
     maxAge: DAY_SECONDS,
   });
+  // the rest of the team, as the CMS has it today — once a sign-in, so no schedule is needed
+  after(async () => { const r = await syncCmsStaff(); if (!r.ok) console.error("[cms staff]", r.error); });
   return go("/inbox");
 }

@@ -1,5 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { getAuthUser } from "@/lib/supabase/auth";
+import { isGuest } from "@/lib/cms-account";
 import { getCachedProfiles } from "@/lib/data/cache";
 import type { TeamPerson } from "@/lib/team";
 import type { Profile } from "@/lib/types";
@@ -8,7 +9,7 @@ import type { Profile } from "@/lib/types";
 export async function getTeamMembers(): Promise<
   Pick<Profile, "id" | "full_name" | "email" | "role" | "teams">[]
 > {
-  const profiles = await getCachedProfiles();
+  const profiles = (await getCachedProfiles()).filter((p) => !isGuest(p.email));
   return profiles.map(({ id, full_name, email, role, teams }) => ({
     id,
     full_name,
@@ -20,7 +21,7 @@ export async function getTeamMembers(): Promise<
 
 /** The same people as "@" in a note knows them (lib/team.ts). */
 export async function getTeamPeople(): Promise<TeamPerson[]> {
-  return (await getCachedProfiles()).map(asPerson);
+  return (await getCachedProfiles()).filter((p) => !isGuest(p.email)).map(asPerson);
 }
 export const asPerson = (p: Profile): TeamPerson => ({ id: p.id, name: p.full_name || p.email || "Unknown", teams: p.teams ?? [] });
 

@@ -10,6 +10,7 @@ import { ChannelsManager } from "@/components/settings/channels-manager";
 import { listAccounts } from "@/lib/social/accounts";
 import { appStatuses } from "@/lib/social/apps";
 import { isConnectKey } from "@/lib/social/connect-guide";
+import { usesCms } from "@/lib/cms-staff";
 import { publicBase } from "@/lib/brand";
 
 export default async function SettingsPage({ searchParams }: {
@@ -52,7 +53,7 @@ export default async function SettingsPage({ searchParams }: {
       <div className="flex-1 overflow-y-auto p-4 sm:p-6">
         <div className="mx-auto flex max-w-3xl flex-col gap-6">
           <AppearanceSettings />
-          <TeamManager members={members} currentUserId={profile.id} />
+          <TeamManager members={members} currentUserId={profile.id} cms={usesCms()} />
           <CannedManager replies={canned} />
           <NumbersList numbers={numbers} />
           <ChannelsManager channels={channels} apps={apps} base={publicBase()} notice={notice} />
